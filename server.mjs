@@ -75,14 +75,35 @@ function contentTypeFor(filePath) {
   return MIME_TYPES[ext] ?? "application/octet-stream";
 }
 
-function cacheControlFor(urlPath, filePath) {
+function isHtmlFile(filePath) {
+  return path.extname(filePath).toLowerCase() === ".html";
+}
+
+function cacheControlFor(urlPath, filePath, status) {
+  if (status !== 200) {
+    return "no-store";
+  }
   if (urlPath.startsWith("/_next/static/")) {
     return "public, max-age=31536000, immutable";
   }
-  if (path.extname(filePath).toLowerCase() === ".html") {
+  if (isHtmlFile(filePath)) {
     return "no-cache";
   }
   return "public, max-age=3600";
+}
+
+function responseHeadersFor(urlPath, filePath, status) {
+  const headers = {
+    "Content-Type": contentTypeFor(filePath),
+    "Cache-Control": cacheControlFor(urlPath, filePath, status),
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (isHtmlFile(filePath)) {
+    headers["X-Frame-Options"] = "DENY";
+    headers["Content-Security-Policy"] = "frame-ancestors 'none'";
+    headers["Referrer-Policy"] = "same-origin";
+  }
+  return headers;
 }
 
 function writeLog(severity, message, fields = {}) {
@@ -92,7 +113,19 @@ function writeLog(severity, message, fields = {}) {
 export function createStaticServer(outDir) {
   return createServer((req, res) => {
     const method = req.method ?? "GET";
-    const parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+    } catch {
+      res.writeHead(400, {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(method === "HEAD" ? undefined : "Bad Request\n");
+      writeLog("WARNING", "malformed_url", { method, status: 400 });
+      return;
+    }
     const pathname = parsedUrl.pathname;
 
     if (pathname === "/healthz") {
@@ -117,17 +150,17 @@ export function createStaticServer(outDir) {
 
     const { filePath, status } = resolveStaticFile(outDir, pathname);
     if (filePath === null) {
-      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" });
+      res.writeHead(404, {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
       res.end(method === "HEAD" ? undefined : "Not Found\n");
       writeLog("INFO", "request", { method, path: pathname, status: 404 });
       return;
     }
 
-    res.writeHead(status, {
-      "Content-Type": contentTypeFor(filePath),
-      "Cache-Control": cacheControlFor(pathname, filePath),
-      "X-Content-Type-Options": "nosniff",
-    });
+    res.writeHead(status, responseHeadersFor(pathname, filePath, status));
 
     if (method === "HEAD") {
       res.end();
