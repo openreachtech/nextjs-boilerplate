@@ -184,6 +184,45 @@ describe("apiFetch", () => {
     expect(failure.status).toBe(401);
     expect(handler).not.toHaveBeenCalled();
   });
+
+  it("ignores a late 401 from a request started before a newer login session", async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+
+    let resolveStaleMe!: (value: Response) => void;
+    const staleMePromise = new Promise<Response>((resolve) => {
+      resolveStaleMe = resolve;
+    });
+
+    const me = {
+      user: { id: 1, username: "alice", email: "alice@example.com" },
+      customers: [{ id: 10, name: "Acme", can_write: true }],
+    };
+
+    const fetchMock = vi.fn<typeof fetch>((input) => {
+      const url = String(input);
+      if (url === "/api/v1/me") return staleMePromise;
+      if (url === "/api/v1/login") return Promise.resolve(answer(me));
+      return Promise.resolve(answer({ detail: "Sign in to continue." }, 401));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const staleRequest = getMe();
+    await login({ username: "alice", password: "secret" });
+    setCustomerId(10);
+
+    resolveStaleMe(answer({ detail: "Sign in to continue." }, 401));
+    const staleFailure = await failureOf(staleRequest);
+
+    expect(staleFailure.status).toBe(401);
+    expect(handler).not.toHaveBeenCalled();
+    expect(getCustomerId()).toBe(10);
+
+    const currentFailure = await failureOf(_call(ACTION));
+    expect(currentFailure.status).toBe(401);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(getCustomerId()).toBeNull();
+  });
 });
 
 describe("_call", () => {

@@ -39,8 +39,11 @@ export function collapseConsecutiveDuplicates(calls: readonly RecordedCall[]): R
   return collapsed;
 }
 
-export const INITIAL_CSRF_TOKEN = "mock-csrf-token-initial";
-export const ROTATED_CSRF_TOKEN = "mock-csrf-token-after-login";
+export function csrfTokenForVersion(version: number): string {
+  return `mock-csrf-token-${version}`;
+}
+
+export const INITIAL_CSRF_TOKEN = csrfTokenForVersion(0);
 
 const CSRF_HEADER = "x-csrftoken";
 const CUSTOMER_HEADER = "x-customer-id";
@@ -93,9 +96,12 @@ function isWholeNumberInRange(value: unknown, min: number, max: number): value i
 
 export async function installMock(page: Page, scenario: Scenario = {}) {
   let isSignedIn = scenario.signedIn ?? true;
-  let currentCsrfToken = INITIAL_CSRF_TOKEN;
+  let csrfVersion = 0;
+  let currentCsrfToken = csrfTokenForVersion(csrfVersion);
   let failingMe = scenario.failingMe ?? false;
   let failingListItems: ListItemsFailureMode = scenario.failingListItems ?? false;
+  let holdNextMe = false;
+  let releaseHeldMe: (() => void) | null = null;
 
   let currentUser: MeUser = scenario.user ?? {
     id: 1,
@@ -122,6 +128,16 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
     });
 
     if (path === "/api/v1/me" && method === "GET") {
+      if (holdNextMe) {
+        holdNextMe = false;
+        const wasSignedIn = isSignedIn;
+        await new Promise<void>((resolve) => {
+          releaseHeldMe = resolve;
+        });
+        if (!wasSignedIn) {
+          return refuse(route, 401, "Sign in to continue.");
+        }
+      }
       if (failingMe) {
         return refuse(route, 500, "Internal server error.", csrfCookieHeaders(currentCsrfToken));
       }
@@ -148,7 +164,8 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
         return refuse(route, 401, "Invalid username or password.");
       }
       isSignedIn = true;
-      currentCsrfToken = ROTATED_CSRF_TOKEN;
+      csrfVersion += 1;
+      currentCsrfToken = csrfTokenForVersion(csrfVersion);
       const me: MeResponse = { user: currentUser, customers };
       return route.fulfill({ status: 200, headers: csrfCookieHeaders(currentCsrfToken), json: me });
     }
@@ -242,6 +259,13 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
       if (nextCustomers !== undefined) {
         customers = nextCustomers;
       }
+    },
+    holdNextMeRequest() {
+      holdNextMe = true;
+    },
+    releaseNextMeRequest() {
+      releaseHeldMe?.();
+      releaseHeldMe = null;
     },
   };
 }

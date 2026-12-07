@@ -8,11 +8,19 @@ import Button from "@/components/Button";
 import LoadingRegion from "@/components/LoadingRegion";
 import Notice from "@/components/Notice";
 import { SessionContext } from "@/hooks/useSession";
-import { getMe, logout, setCustomerId, setUnauthorizedHandler, type MeResponse } from "@/lib/api";
+import {
+  advanceSessionGeneration,
+  getMe,
+  getSessionGeneration,
+  logout,
+  setCustomerId,
+  setUnauthorizedHandler,
+  type MeResponse,
+} from "@/lib/api";
 import { isUnauthorized, userMessage } from "@/lib/errorMessage";
 import { isActivePath } from "@/lib/navigation";
 import { describeAccess, sessionOf, type Session, type SessionData } from "@/lib/session";
-import { readSelectedCustomerId, writeSelectedCustomerId } from "@/lib/storage";
+import { clearAllSelectedCustomers, readSelectedCustomerId, writeSelectedCustomerId } from "@/lib/storage";
 import SignIn from "@/screens/signIn/SignIn";
 
 export const NAV_ITEMS = [{ href: "/", label: "Home" }] as const;
@@ -40,14 +48,13 @@ export default function Shell({ children }: { children: ReactNode }) {
   const currentUserId = state.status === "ready" ? state.data.user.id : null;
 
   const clearSessionToSignIn = useCallback(() => {
-    if (currentUserId !== null) {
-      writeSelectedCustomerId(currentUserId, null);
-    }
+    advanceSessionGeneration();
+    clearAllSelectedCustomers();
     setCustomerId(null);
     setSignOutError(null);
     setIsSigningOut(false);
     setState({ status: "unauthenticated" });
-  }, [currentUserId]);
+  }, []);
 
   useEffect(() => {
     setUnauthorizedHandler(clearSessionToSignIn);
@@ -58,23 +65,25 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
+    const generation = getSessionGeneration();
     getMe()
       .then((me) => {
-        if (alive) setState(resolveReadyState(me));
+        if (!alive || getSessionGeneration() !== generation) return;
+        setState(resolveReadyState(me));
       })
       .catch((error: unknown) => {
-        if (!alive) return;
-        setCustomerId(null);
+        if (!alive || getSessionGeneration() !== generation) return;
         if (isUnauthorized(error)) {
-          setState({ status: "unauthenticated" });
+          clearSessionToSignIn();
           return;
         }
+        setCustomerId(null);
         setState({ status: "error", message: userMessage(error) });
       });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [clearSessionToSignIn]);
 
   useEffect(() => {
     let alive = true;
@@ -84,17 +93,21 @@ export default function Shell({ children }: { children: ReactNode }) {
       if (document.visibilityState !== "visible") return;
       latestSeq += 1;
       const seq = latestSeq;
+      const generation = getSessionGeneration();
       getMe()
         .then((me) => {
-          if (!alive || seq !== latestSeq) return;
+          if (!alive || seq !== latestSeq || getSessionGeneration() !== generation) return;
           setSignOutError(null);
           setState(resolveReadyState(me));
         })
         .catch((error: unknown) => {
-          if (!alive || seq !== latestSeq) return;
+          if (!alive || seq !== latestSeq || getSessionGeneration() !== generation) return;
           if (isUnauthorized(error)) {
             clearSessionToSignIn();
+            return;
           }
+          setCustomerId(null);
+          setState({ status: "error", message: userMessage(error) });
         });
     }
 
@@ -108,10 +121,13 @@ export default function Shell({ children }: { children: ReactNode }) {
   const refreshSession = useCallback(async () => {
     setState({ status: "loading" });
     setSignOutError(null);
+    const generation = getSessionGeneration();
     try {
       const me = await getMe();
+      if (getSessionGeneration() !== generation) return;
       setState(resolveReadyState(me));
     } catch (error: unknown) {
+      if (getSessionGeneration() !== generation) return;
       if (isUnauthorized(error)) {
         clearSessionToSignIn();
         return;
@@ -139,14 +155,15 @@ export default function Shell({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     setIsSigningOut(true);
     setSignOutError(null);
+    const generation = getSessionGeneration();
     try {
       await logout();
-      if (currentUserId !== null) {
-        writeSelectedCustomerId(currentUserId, null);
-      }
+      advanceSessionGeneration();
+      clearAllSelectedCustomers();
       setCustomerId(null);
       window.location.reload();
     } catch (error: unknown) {
+      if (getSessionGeneration() !== generation) return;
       if (isUnauthorized(error)) {
         clearSessionToSignIn();
         return;
@@ -154,7 +171,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       setSignOutError(userMessage(error));
       setIsSigningOut(false);
     }
-  }, [currentUserId, clearSessionToSignIn]);
+  }, [clearSessionToSignIn]);
 
   const session = useMemo<Session | null>(() => {
     if (state.status !== "ready") return null;

@@ -9,7 +9,7 @@ import { describeAccess } from "@/lib/session";
 import ItemsPanel from "./ItemsPanel";
 
 export default function Home() {
-  const { userName, customers, selectedCustomer, canWrite, selectCustomer } = useSession();
+  const { user, userName, customers, selectedCustomer, canWrite, selectCustomer } = useSession();
   const canListItems = useCan("list_items");
   const hasCustomers = customers.length > 0;
   const accessLabel = canWrite ? "Write access" : "Read only";
@@ -69,7 +69,7 @@ export default function Home() {
           </div>
 
           {selectedCustomer !== null && canListItems && (
-            <ItemsPanel key={selectedCustomer.id} customerId={selectedCustomer.id} />
+            <ItemsPanel key={`${user.id}:${selectedCustomer.id}`} userId={user.id} customerId={selectedCustomer.id} />
           )}
         </>
       )}

@@ -81,6 +81,7 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 let currentCustomerId: number | null = null;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
+let sessionGeneration = 0;
 
 export function setCustomerId(customerId: number | null): void {
   currentCustomerId = customerId;
@@ -88,6 +89,15 @@ export function setCustomerId(customerId: number | null): void {
 
 export function getCustomerId(): number | null {
   return currentCustomerId;
+}
+
+export function getSessionGeneration(): number {
+  return sessionGeneration;
+}
+
+export function advanceSessionGeneration(): number {
+  sessionGeneration += 1;
+  return sessionGeneration;
 }
 
 export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
@@ -153,6 +163,7 @@ function fieldsOf(body: unknown): FieldErrors | undefined {
 }
 
 export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const requestGeneration = sessionGeneration;
   const method = (options.method ?? "GET").toUpperCase() as HttpMethod;
   const headers = new Headers(options.headers);
   const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
@@ -203,7 +214,7 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
   }
 
   if (!response.ok) {
-    if (response.status === 401 && path !== "/api/v1/login") {
+    if (response.status === 401 && path !== "/api/v1/login" && requestGeneration === sessionGeneration) {
       setCustomerId(null);
       unauthorizedHandler?.();
     }
@@ -277,8 +288,10 @@ export function getMe(signal?: AbortSignal): Promise<MeResponse> {
 }
 
 /** Signs in with credentials to establish a session cookie. Mutation, public (contract: POST /api/v1/login). */
-export function login(credentials: LoginCredentials, signal?: AbortSignal): Promise<MeResponse> {
-  return apiFetch<MeResponse>("/api/v1/login", { method: "POST", body: credentials, signal });
+export async function login(credentials: LoginCredentials, signal?: AbortSignal): Promise<MeResponse> {
+  const me = await apiFetch<MeResponse>("/api/v1/login", { method: "POST", body: credentials, signal });
+  advanceSessionGeneration();
+  return me;
 }
 
 /** Signs out and clears the active session on the server. Mutation, requires sign-in (contract: POST /api/v1/logout). */

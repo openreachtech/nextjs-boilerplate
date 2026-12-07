@@ -18,6 +18,7 @@ import { formatCreatedAt, itemStatusLabel } from "@/lib/itemFormat";
 import { ITEMS_PAGE_SIZE, pageState } from "@/lib/pagination";
 
 type Props = {
+  userId: number;
   customerId: number;
 };
 
@@ -33,13 +34,13 @@ const STATUS_BADGE_CLASSES = {
   archived: "border-neutral-300 bg-neutral-100 text-neutral-600 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-300",
 } as const;
 
-export default function ItemsPanel({ customerId }: Props) {
+export default function ItemsPanel({ userId, customerId }: Props) {
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{ key: string; result: ListItemsResult } | null>(null);
   const [failed, setFailed] = useState<FailureState | null>(null);
 
-  const requestKey = `${customerId}:${offset}:${attempt}`;
+  const requestKey = `${userId}:${customerId}:${offset}:${attempt}`;
 
   useEffect(() => {
     let alive = true;
