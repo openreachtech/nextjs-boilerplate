@@ -19,10 +19,11 @@ function buildSession(canWrite: boolean): Session {
 
 function Probe() {
   const session = useSession();
+  const canList = useCan("list_items");
   const canCreate = useCan("create_item");
   return (
     <div>
-      {session.userName}:{session.selectedCustomer?.name ?? "none"}:{String(session.canWrite)}:{String(canCreate)}
+      {session.userName}:{session.selectedCustomer?.name ?? "none"}:{String(session.canWrite)}:{String(canList)}:{String(canCreate)}
     </div>
   );
 }
@@ -38,15 +39,15 @@ describe("useSession and useCan", () => {
         <Probe />
       </SessionContext>,
     );
-    expect(html).toBe("<div>alice:Acme:true:true</div>");
+    expect(html).toBe("<div>alice:Acme:true:true:true</div>");
   });
 
-  it("denies write operations when the picked customer is read only", () => {
+  it("allows list_items and denies write operations when the picked customer is read only", () => {
     const html = renderToStaticMarkup(
       <SessionContext value={buildSession(false)}>
         <Probe />
       </SessionContext>,
     );
-    expect(html).toBe("<div>alice:Acme:false:false</div>");
+    expect(html).toBe("<div>alice:Acme:false:true:false</div>");
   });
 });

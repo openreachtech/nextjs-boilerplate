@@ -6,6 +6,7 @@ import {
   apiFetch,
   getCustomerId,
   getMe,
+  listItems,
   login,
   logout,
   readCsrfToken,
@@ -313,5 +314,93 @@ describe("auth routes", () => {
     expect(url).toBe("/api/v1/logout");
     expect(init?.method).toBe("POST");
     expect((init?.headers as Record<string, string>)["X-CSRFToken"]).toBe("csrf-logout");
+  });
+});
+
+describe("listItems", () => {
+  const sampleResult = {
+    items: [
+      {
+        id: 1001,
+        code: "STUB-1001",
+        name: "Stub Item 1001",
+        status: "active" as const,
+        created_at: "2026-10-12T10:00:00+00:00",
+      },
+      {
+        id: 1002,
+        code: "STUB-1002",
+        name: "Stub Item 1002",
+        status: "archived" as const,
+        created_at: "2026-10-11T10:00:00+00:00",
+      },
+    ],
+    limit: 10,
+    offset: 0,
+    total: 12,
+  };
+
+  function envelopeOf(result: unknown, isError = false) {
+    return answer({ ok: !isError, action: "list_items", isError, result });
+  }
+
+  it("posts list_items with limit, offset, CSRF header, and account header, then unwraps the result", async () => {
+    stubCookies("csrftoken=read-post-csrf");
+    setCustomerId(7);
+    const fetchMock = stubFetch(envelopeOf(sampleResult));
+
+    const result = await listItems({ limit: 10, offset: 20 });
+
+    expect(result).toEqual(sampleResult);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/v1/call");
+    expect(init?.method).toBe("POST");
+    expect(init?.headers).toEqual({
+      "Content-Type": "application/json",
+      "X-Customer-Id": "7",
+      "X-CSRFToken": "read-post-csrf",
+    });
+    expect(JSON.parse(init?.body as string)).toEqual({
+      action: "list_items",
+      arguments: { limit: 10, offset: 20 },
+    });
+  });
+
+  it("sends empty arguments when limit and offset are omitted", async () => {
+    const fetchMock = stubFetch(envelopeOf(sampleResult));
+
+    await listItems();
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse(init?.body as string)).toEqual({
+      action: "list_items",
+      arguments: {},
+    });
+  });
+
+  it("preserves validation fields when list_items returns invalid_arguments", async () => {
+    stubFetch(
+      envelopeOf(
+        {
+          error: "invalid_arguments",
+          fields: { limit: ["Enter a whole number from 1 to 100."] },
+        },
+        true,
+      ),
+    );
+
+    const failure = await failureOf(listItems({ limit: 0 }));
+    expect(failure.code).toBe("invalid_arguments");
+    expect(failure.fields).toEqual({ limit: ["Enter a whole number from 1 to 100."] });
+  });
+
+  it("forwards the abort signal to fetch", async () => {
+    const fetchMock = stubFetch(envelopeOf(sampleResult));
+    const controller = new AbortController();
+
+    await listItems({ limit: 10, offset: 0 }, controller.signal);
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init?.signal).toBe(controller.signal);
   });
 });

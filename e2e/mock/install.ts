@@ -1,11 +1,13 @@
 import type { Page, Route } from "@playwright/test";
 
-import type { CustomerAccess, MeResponse } from "../../src/lib/api";
+import type { CustomerAccess, ItemSummary, ListItemsResult, MeResponse } from "../../src/lib/api";
 
 export type Scenario = {
   signedIn?: boolean;
   customers?: CustomerAccess[];
+  itemCount?: number;
   failingMe?: boolean;
+  failingListItems?: boolean;
   failingLogout?: boolean;
 };
 
@@ -43,6 +45,11 @@ const DEFAULT_CUSTOMERS: CustomerAccess[] = [
   { id: 2, name: "Beta", can_write: false },
 ];
 
+const DEFAULT_ITEM_COUNT = 12;
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 100;
+const MAX_OFFSET = 1_000_000;
+
 const VALID_USERNAME = "alice";
 const VALID_PASSWORD = "correct-password";
 
@@ -61,12 +68,32 @@ function refuse(
   return route.fulfill({ status, headers: extraHeaders, json: body });
 }
 
+function buildItems(count: number): ItemSummary[] {
+  return Array.from({ length: count }, (_, index) => {
+    const number = 1001 + index;
+    const day = String(Math.max(1, 28 - (index % 28))).padStart(2, "0");
+    return {
+      id: number,
+      code: `STUB-${number}`,
+      name: `Stub Item ${number}`,
+      status: index % 3 === 1 ? "archived" : "active",
+      created_at: `2026-10-${day}T10:00:00+00:00`,
+    };
+  });
+}
+
+function isWholeNumberInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+}
+
 export async function installMock(page: Page, scenario: Scenario = {}) {
   let isSignedIn = scenario.signedIn ?? true;
   let failingMe = scenario.failingMe ?? false;
+  let failingListItems = scenario.failingListItems ?? false;
 
   const user = { id: 1, username: VALID_USERNAME, email: "alice@example.com" };
   const customers = scenario.customers ?? DEFAULT_CUSTOMERS;
+  const items = buildItems(scenario.itemCount ?? DEFAULT_ITEM_COUNT);
   const calls: RecordedCall[] = [];
 
   await page.route("**/api/**", async (route) => {
@@ -145,6 +172,39 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
         return refuse(route, 403, "You do not have access to this customer.");
       }
       const action = typeof body?.action === "string" ? body.action : "";
+      const actionArguments = (body?.arguments as Record<string, unknown> | undefined) ?? {};
+
+      if (action === "list_items") {
+        if (failingListItems) {
+          return refuse(route, 500, "Internal server error.");
+        }
+        const limit = "limit" in actionArguments ? actionArguments.limit : DEFAULT_LIMIT;
+        const offset = "offset" in actionArguments ? actionArguments.offset : 0;
+        const fields: Record<string, string[]> = {};
+        if (!isWholeNumberInRange(limit, 1, MAX_LIMIT)) {
+          fields.limit = ["Enter a whole number from 1 to 100."];
+        }
+        if (!isWholeNumberInRange(offset, 0, MAX_OFFSET)) {
+          fields.offset = ["Enter a whole number from 0 to 1000000."];
+        }
+        if (Object.keys(fields).length > 0) {
+          return route.fulfill({
+            status: 200,
+            json: { ok: false, action: "list_items", isError: true, result: { error: "invalid_arguments", fields } },
+          });
+        }
+        const result: ListItemsResult = {
+          items: items.slice(offset as number, (offset as number) + (limit as number)),
+          limit: limit as number,
+          offset: offset as number,
+          total: items.length,
+        };
+        return route.fulfill({
+          status: 200,
+          json: { ok: true, action: "list_items", isError: false, result },
+        });
+      }
+
       return refuse(route, 400, `unknown action: ${action}`);
     }
 
@@ -155,6 +215,9 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
     calls,
     setFailingMe(value: boolean) {
       failingMe = value;
+    },
+    setFailingListItems(value: boolean) {
+      failingListItems = value;
     },
   };
 }

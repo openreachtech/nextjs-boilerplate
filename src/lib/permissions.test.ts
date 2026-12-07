@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canCall, isPermission, permissionsOf, type Permission } from "@/lib/permissions";
+import { canCall, isPermission, permissionsOf, READ_OPERATIONS, type Permission } from "@/lib/permissions";
 
 describe("isPermission", () => {
   it("accepts only read and write", () => {
@@ -25,24 +25,23 @@ describe("permissionsOf", () => {
 });
 
 describe("canCall", () => {
-  const reads = new Set(["list_items"]);
-
-  it("allows a read-only user to call operations in the read set and denies everything else", () => {
+  it("lists list_items in READ_OPERATIONS and denies unlisted operations for read-only callers", () => {
     const readOnly: ReadonlySet<Permission> = new Set(["read"]);
-    expect(canCall(readOnly, "list_items", reads)).toBe(true);
-    expect(canCall(readOnly, "create_item", reads)).toBe(false);
-    expect(canCall(readOnly, "unknown_operation", reads)).toBe(false);
+    expect(READ_OPERATIONS.has("list_items")).toBe(true);
+    expect(canCall(readOnly, "list_items")).toBe(true);
+    expect(canCall(readOnly, "create_item")).toBe(false);
+    expect(canCall(readOnly, "unknown_operation")).toBe(false);
   });
 
   it("allows a user with write permission to call any operation", () => {
     const writer: ReadonlySet<Permission> = new Set(["read", "write"]);
-    expect(canCall(writer, "list_items", reads)).toBe(true);
-    expect(canCall(writer, "create_item", reads)).toBe(true);
+    expect(canCall(writer, "list_items")).toBe(true);
+    expect(canCall(writer, "create_item")).toBe(true);
   });
 
   it("denies every operation when no permissions are granted", () => {
     const empty: ReadonlySet<Permission> = new Set();
-    expect(canCall(empty, "list_items", reads)).toBe(false);
-    expect(canCall(empty, "create_item", reads)).toBe(false);
+    expect(canCall(empty, "list_items")).toBe(false);
+    expect(canCall(empty, "create_item")).toBe(false);
   });
 });

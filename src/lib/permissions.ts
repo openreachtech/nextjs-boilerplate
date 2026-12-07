@@ -6,7 +6,7 @@ export function isPermission(value: string): value is Permission {
   return value === "read" || value === "write";
 }
 
-export const READ_OPERATIONS: ReadonlySet<string> = new Set([]);
+export const READ_OPERATIONS: ReadonlySet<string> = new Set(["list_items"]);
 
 export function permissionsOf(customer: CustomerAccess | null): ReadonlySet<Permission> {
   if (customer === null) return new Set();

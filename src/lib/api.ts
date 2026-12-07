@@ -22,6 +22,28 @@ export type LoginCredentials = {
   password: string;
 };
 
+export type ItemStatus = "active" | "archived";
+
+export type ItemSummary = {
+  id: number;
+  code: string;
+  name: string;
+  status: ItemStatus;
+  created_at: string;
+};
+
+export type ListItemsArguments = {
+  limit?: number;
+  offset?: number;
+};
+
+export type ListItemsResult = {
+  items: ItemSummary[];
+  limit: number;
+  offset: number;
+  total: number;
+};
+
 export type HttpMethod = "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export type ApiRequestOptions = {
@@ -253,4 +275,12 @@ export async function login(credentials: LoginCredentials, signal?: AbortSignal)
 /** Signs out and clears the active session on the server. Mutation, requires sign-in (contract: POST /api/v1/logout). */
 export async function logout(signal?: AbortSignal): Promise<void> {
   await apiFetch<unknown>("/api/v1/logout", { method: "POST", signal });
+}
+
+/** Lists one page of the selected account's items. Query, needs read permission (contract: list_items). */
+export function listItems(
+  listItemsArguments: ListItemsArguments = {},
+  signal?: AbortSignal,
+): Promise<ListItemsResult> {
+  return _call<ListItemsResult>("list_items", listItemsArguments, signal);
 }
