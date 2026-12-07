@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 
-const DEFAULT_BACKEND_ORIGIN = "http://127.0.0.1:8770";
+const DEFAULT_BACKEND_ORIGIN = "http://127.0.0.1:8000";
 
 function resolveBackendOrigin(): string {
   const raw = process.env.BACKEND_ORIGIN ?? DEFAULT_BACKEND_ORIGIN;

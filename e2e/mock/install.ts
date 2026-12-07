@@ -1,13 +1,16 @@
 import type { Page, Route } from "@playwright/test";
 
-import type { CustomerAccess, ItemSummary, ListItemsResult, MeResponse } from "../../src/lib/api";
+import type { CustomerAccess, ItemSummary, ListItemsResult, MeResponse, MeUser } from "../../src/lib/api";
+
+export type ListItemsFailureMode = "server_error" | "unknown_action" | "unauthorized" | false;
 
 export type Scenario = {
   signedIn?: boolean;
+  user?: MeUser;
   customers?: CustomerAccess[];
   itemCount?: number;
   failingMe?: boolean;
-  failingListItems?: boolean;
+  failingListItems?: ListItemsFailureMode;
   failingLogout?: boolean;
 };
 
@@ -36,7 +39,9 @@ export function collapseConsecutiveDuplicates(calls: readonly RecordedCall[]): R
   return collapsed;
 }
 
-const CSRF_TOKEN = "mock-csrf-token";
+export const INITIAL_CSRF_TOKEN = "mock-csrf-token-initial";
+export const ROTATED_CSRF_TOKEN = "mock-csrf-token-after-login";
+
 const CSRF_HEADER = "x-csrftoken";
 const CUSTOMER_HEADER = "x-customer-id";
 
@@ -53,8 +58,8 @@ const MAX_OFFSET = 1_000_000;
 const VALID_USERNAME = "alice";
 const VALID_PASSWORD = "correct-password";
 
-function csrfCookieHeaders(): Record<string, string> {
-  return { "set-cookie": `csrftoken=${CSRF_TOKEN}; Path=/; SameSite=Lax` };
+function csrfCookieHeaders(token: string): Record<string, string> {
+  return { "set-cookie": `csrftoken=${token}; Path=/; SameSite=Lax` };
 }
 
 function refuse(
@@ -88,11 +93,16 @@ function isWholeNumberInRange(value: unknown, min: number, max: number): value i
 
 export async function installMock(page: Page, scenario: Scenario = {}) {
   let isSignedIn = scenario.signedIn ?? true;
+  let currentCsrfToken = INITIAL_CSRF_TOKEN;
   let failingMe = scenario.failingMe ?? false;
-  let failingListItems = scenario.failingListItems ?? false;
+  let failingListItems: ListItemsFailureMode = scenario.failingListItems ?? false;
 
-  const user = { id: 1, username: VALID_USERNAME, email: "alice@example.com" };
-  const customers = scenario.customers ?? DEFAULT_CUSTOMERS;
+  let currentUser: MeUser = scenario.user ?? {
+    id: 1,
+    username: VALID_USERNAME,
+    email: "alice@example.com",
+  };
+  let customers = scenario.customers ?? DEFAULT_CUSTOMERS;
   const items = buildItems(scenario.itemCount ?? DEFAULT_ITEM_COUNT);
   const calls: RecordedCall[] = [];
 
@@ -113,17 +123,17 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
 
     if (path === "/api/v1/me" && method === "GET") {
       if (failingMe) {
-        return refuse(route, 500, "Internal server error.", csrfCookieHeaders());
+        return refuse(route, 500, "Internal server error.", csrfCookieHeaders(currentCsrfToken));
       }
       if (!isSignedIn) {
-        return refuse(route, 401, "Sign in to continue.", csrfCookieHeaders());
+        return refuse(route, 401, "Sign in to continue.", csrfCookieHeaders(currentCsrfToken));
       }
-      const me: MeResponse = { user, customers };
-      return route.fulfill({ status: 200, headers: csrfCookieHeaders(), json: me });
+      const me: MeResponse = { user: currentUser, customers };
+      return route.fulfill({ status: 200, headers: csrfCookieHeaders(currentCsrfToken), json: me });
     }
 
     if (path === "/api/v1/login" && method === "POST") {
-      if (request.headers()[CSRF_HEADER] !== CSRF_TOKEN) {
+      if (request.headers()[CSRF_HEADER] !== currentCsrfToken) {
         return refuse(route, 403, "CSRF verification failed.");
       }
       const username = typeof body?.username === "string" ? body.username.trim() : "";
@@ -138,12 +148,13 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
         return refuse(route, 401, "Invalid username or password.");
       }
       isSignedIn = true;
-      const me: MeResponse = { user, customers };
-      return route.fulfill({ status: 200, headers: csrfCookieHeaders(), json: me });
+      currentCsrfToken = ROTATED_CSRF_TOKEN;
+      const me: MeResponse = { user: currentUser, customers };
+      return route.fulfill({ status: 200, headers: csrfCookieHeaders(currentCsrfToken), json: me });
     }
 
     if (path === "/api/v1/logout" && method === "POST") {
-      if (request.headers()[CSRF_HEADER] !== CSRF_TOKEN) {
+      if (request.headers()[CSRF_HEADER] !== currentCsrfToken) {
         return refuse(route, 403, "CSRF verification failed.");
       }
       if (!isSignedIn) {
@@ -157,7 +168,7 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
     }
 
     if (path === "/api/v1/call" && method === "POST") {
-      if (request.headers()[CSRF_HEADER] !== CSRF_TOKEN) {
+      if (request.headers()[CSRF_HEADER] !== currentCsrfToken) {
         return refuse(route, 403, "CSRF verification failed.");
       }
       if (!isSignedIn) {
@@ -175,7 +186,14 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
       const actionArguments = (body?.arguments as Record<string, unknown> | undefined) ?? {};
 
       if (action === "list_items") {
-        if (failingListItems) {
+        if (failingListItems === "unauthorized") {
+          isSignedIn = false;
+          return refuse(route, 401, "Sign in to continue.");
+        }
+        if (failingListItems === "unknown_action") {
+          return refuse(route, 400, "unknown action: list_items");
+        }
+        if (failingListItems === "server_error") {
           return refuse(route, 500, "Internal server error.");
         }
         const limit = "limit" in actionArguments ? actionArguments.limit : DEFAULT_LIMIT;
@@ -216,8 +234,14 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
     setFailingMe(value: boolean) {
       failingMe = value;
     },
-    setFailingListItems(value: boolean) {
+    setFailingListItems(value: ListItemsFailureMode) {
       failingListItems = value;
+    },
+    setCurrentUser(user: MeUser, nextCustomers?: CustomerAccess[]) {
+      currentUser = user;
+      if (nextCustomers !== undefined) {
+        customers = nextCustomers;
+      }
     },
   };
 }

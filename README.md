@@ -13,7 +13,7 @@ Run `npm ci` first to install locked dependencies.
 
 | Command | Purpose |
 |---|---|
-| `npm run dev` | Starts Next.js dev server on `127.0.0.1:3770` and forwards `/api/*` to `BACKEND_ORIGIN` |
+| `npm run dev` | Starts Next.js dev server on `127.0.0.1:3000` and forwards `/api/*` to `BACKEND_ORIGIN` |
 | `npm run lint` | Runs ESLint (`eslint .`) |
 | `npm run typecheck` | Runs TypeScript check (`tsc --noEmit`) |
 | `npm test` | Runs Vitest unit tests (`vitest run`) |
@@ -21,7 +21,7 @@ Run `npm ci` first to install locked dependencies.
 | `npm start` | Serves `out/` on `0.0.0.0:$PORT` with `GET /healthz` (`node server.mjs`) |
 | `npm run e2e` | Runs Playwright smoke tests with the API mocked in the browser (`npx playwright install chromium` once) |
 
-CI runs `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build`.
+CI runs `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, and `npm run e2e`.
 
 ## Environment
 
@@ -29,8 +29,10 @@ The browser bundle holds no per-environment secrets or backend URLs. Two Node-si
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `BACKEND_ORIGIN` | Backend origin that `next dev` forwards `/api/*` to | `http://127.0.0.1:8770` |
+| `BACKEND_ORIGIN` | Backend origin that `next dev` forwards `/api/*` to | `http://127.0.0.1:8000` |
 | `PORT` | Port that `server.mjs` (and the container image) listens on | `3000` |
+
+In development, `next dev` listens on port `3000` and forwards `/api/*` to Django's default `runserver` address (`http://127.0.0.1:8000`). The Django backend's development settings must include `http://localhost:3000` and `http://127.0.0.1:3000` in `CSRF_TRUSTED_ORIGINS` so CSRF-protected `POST` calls from the dev server are accepted.
 
 `npm run e2e` sets `BACKEND_ORIGIN` to `http://127.0.0.1:9`, where nothing listens, so any unmocked request fails loudly.
 
@@ -53,8 +55,8 @@ docker run --rm -p 8080:8080 -e PORT=8080 nextjs-app
 | `src/screens/` | Screen components (`signIn/`, `home/`) |
 | `src/components/` | `Shell` and shared UI components (`Button`, `Notice`, `EmptyState`, `LoadingRegion`) |
 | `src/hooks/` | Session and permission hooks (`useSession`, `useCan`) |
-| `src/lib/` | Single API transport (`api.ts`), error wording, permissions, session, storage, navigation, and unit tests |
+| `src/lib/` | Single API transport (`api.ts`), error wording, permissions, session, storage, pagination, formatting, navigation, and unit tests |
 | `e2e/` | Playwright smoke specs and browser-side API mock |
 | `docs/contexts/uiux-context.md` | UI/UX context template filled with stack defaults |
-| `server.mjs` | Zero-dependency production static server with `GET /healthz` and `SIGTERM` shutdown |
+| `server.mjs` | Zero-dependency production static server with `GET /healthz`, HTML security headers, and `SIGTERM` shutdown |
 | `Dockerfile` | Multi-stage build producing static files served by `server.mjs` |

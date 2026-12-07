@@ -1,5 +1,10 @@
 import { expect, test } from "./fixtures";
-import { collapseConsecutiveDuplicates, installMock } from "./mock/install";
+import {
+  collapseConsecutiveDuplicates,
+  INITIAL_CSRF_TOKEN,
+  installMock,
+  ROTATED_CSRF_TOKEN,
+} from "./mock/install";
 
 test("SMOKE-1 signed-in user sees Home, accounts, and paginates list_items with CSRF and customer headers", async ({
   page,
@@ -43,7 +48,7 @@ test("SMOKE-1 signed-in user sees Home, accounts, and paginates list_items with 
   ]);
   for (const call of itemCalls) {
     expect(call.headers["x-customer-id"]).toBe("1");
-    expect(call.headers["x-csrftoken"]).toBe("mock-csrf-token");
+    expect(call.headers["x-csrftoken"]).toBe(INITIAL_CSRF_TOKEN);
   }
 });
 
@@ -69,7 +74,7 @@ test("SMOKE-2 switching to a read-only account reloads, sends its customer heade
   expect(calls.some((call) => call.operation === "list_items" && call.headers["x-customer-id"] === "2")).toBe(true);
 });
 
-test("SMOKE-3 unauthenticated visitor signs in via /api/v1/login with CSRF token and keeps input on failure", async ({
+test("SMOKE-3 login uses MeResponse directly without refetching /me and first post-login call sends rotated CSRF token", async ({
   page,
 }) => {
   const { calls } = await installMock(page, { signedIn: false });
@@ -90,9 +95,16 @@ test("SMOKE-3 unauthenticated visitor signs in via /api/v1/login with CSRF token
 
   await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   await expect(page.getByText("Stub Item 1001")).toBeVisible();
+
+  const collapsed = collapseConsecutiveDuplicates(calls);
+  expect(collapsed.filter((call) => call.path === "/api/v1/me")).toHaveLength(1);
+
   const loginCalls = calls.filter((call) => call.path === "/api/v1/login");
   expect(loginCalls).toHaveLength(2);
-  expect(loginCalls[1].headers["x-csrftoken"]).toBe("mock-csrf-token");
+  expect(loginCalls[1].headers["x-csrftoken"]).toBe(INITIAL_CSRF_TOKEN);
+
+  const firstItemCall = calls.find((call) => call.operation === "list_items");
+  expect(firstItemCall?.headers["x-csrftoken"]).toBe(ROTATED_CSRF_TOKEN);
 });
 
 test("SMOKE-4 signing out posts to /api/v1/logout with CSRF token and returns to Sign in", async ({ page }) => {
@@ -105,7 +117,7 @@ test("SMOKE-4 signing out posts to /api/v1/logout with CSRF token and returns to
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   const logoutCalls = calls.filter((call) => call.path === "/api/v1/logout");
   expect(logoutCalls).toHaveLength(1);
-  expect(logoutCalls[0].headers["x-csrftoken"]).toBe("mock-csrf-token");
+  expect(logoutCalls[0].headers["x-csrftoken"]).toBe(INITIAL_CSRF_TOKEN);
 });
 
 test("SMOKE-5 user with zero customer accounts sees the empty state and does not call list_items", async ({ page }) => {
@@ -136,8 +148,8 @@ test("SMOKE-7 an empty item list shows the empty state without a table", async (
   await expect(page.getByRole("table")).toHaveCount(0);
 });
 
-test("SMOKE-8 a list_items failure stays inside the items section and recovers on retry", async ({ page }) => {
-  const mock = await installMock(page, { failingListItems: true });
+test("SMOKE-8 a list_items server failure stays inside the items section and recovers on retry", async ({ page }) => {
+  const mock = await installMock(page, { failingListItems: "server_error" });
   await page.goto("/");
 
   await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
@@ -147,4 +159,50 @@ test("SMOKE-8 a list_items failure stays inside the items section and recovers o
   await page.getByRole("button", { name: "Try again" }).click();
 
   await expect(page.getByText("Stub Item 1001")).toBeVisible();
+});
+
+test("SMOKE-9 a 401 from list_items returns the app to Sign in and clears stored customer", async ({ page }) => {
+  const mock = await installMock(page);
+  await page.goto("/");
+
+  const picker = page.getByRole("combobox", { name: "Account" });
+  await picker.selectOption("2");
+  await expect(picker).toHaveValue("2");
+  await expect(page.getByText("Stub Item 1001")).toBeVisible();
+
+  const storedBefore = await page.evaluate(() => window.localStorage.getItem("selectedCustomer:1"));
+  expect(storedBefore).toBe("2");
+
+  mock.setFailingListItems("unauthorized");
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  const storedAfter = await page.evaluate(() => window.localStorage.getItem("selectedCustomer:1"));
+  expect(storedAfter).toBeNull();
+});
+
+test("SMOKE-10 returning to a stale tab refetches /api/v1/me and shows the current user", async ({ page }) => {
+  const mock = await installMock(page);
+  await page.goto("/");
+
+  await expect(page.getByText("Signed in as alice")).toBeVisible();
+
+  mock.setCurrentUser({ id: 2, username: "bob", email: "bob@example.com" }, [
+    { id: 3, name: "Gamma", can_write: true },
+  ]);
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+
+  await expect(page.getByText("Signed in as bob")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Account" })).toHaveValue("3");
+});
+
+test("SMOKE-11 unknown_action refusal on list_items shows a clear notice without a retry button", async ({ page }) => {
+  await installMock(page, { failingListItems: "unknown_action" });
+  await page.goto("/");
+
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByText("The items list is not enabled on this server yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
 });
