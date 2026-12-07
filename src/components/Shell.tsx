@@ -8,7 +8,7 @@ import Button from "@/components/Button";
 import LoadingRegion from "@/components/LoadingRegion";
 import Notice from "@/components/Notice";
 import { SessionContext } from "@/hooks/useSession";
-import { getMe, logout, setCustomerId } from "@/lib/api";
+import { getMe, logout, setCustomerId, setUnauthorizedHandler, type MeResponse } from "@/lib/api";
 import { isUnauthorized, userMessage } from "@/lib/errorMessage";
 import { isActivePath } from "@/lib/navigation";
 import { describeAccess, sessionOf, type Session, type SessionData } from "@/lib/session";
@@ -23,7 +23,7 @@ type ShellState =
   | { status: "error"; message: string }
   | { status: "ready"; data: SessionData };
 
-function resolveReadyState(me: Awaited<ReturnType<typeof getMe>>): { status: "ready"; data: SessionData } {
+function resolveReadyState(me: MeResponse): { status: "ready"; data: SessionData } {
   const preferredId = readSelectedCustomerId(me.user.id);
   const data = sessionOf(me, preferredId);
   setCustomerId(data.selectedCustomer?.id ?? null);
@@ -36,6 +36,25 @@ export default function Shell({ children }: { children: ReactNode }) {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [isReadOnlyHintOpen, setIsReadOnlyHintOpen] = useState(false);
+
+  const currentUserId = state.status === "ready" ? state.data.user.id : null;
+
+  const clearSessionToSignIn = useCallback(() => {
+    if (currentUserId !== null) {
+      writeSelectedCustomerId(currentUserId, null);
+    }
+    setCustomerId(null);
+    setSignOutError(null);
+    setIsSigningOut(false);
+    setState({ status: "unauthenticated" });
+  }, [currentUserId]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(clearSessionToSignIn);
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, [clearSessionToSignIn]);
 
   useEffect(() => {
     let alive = true;
@@ -57,6 +76,35 @@ export default function Shell({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    let latestSeq = 0;
+
+    function handleVisibilityChange() {
+      if (document.visibilityState !== "visible") return;
+      latestSeq += 1;
+      const seq = latestSeq;
+      getMe()
+        .then((me) => {
+          if (!alive || seq !== latestSeq) return;
+          setSignOutError(null);
+          setState(resolveReadyState(me));
+        })
+        .catch((error: unknown) => {
+          if (!alive || seq !== latestSeq) return;
+          if (isUnauthorized(error)) {
+            clearSessionToSignIn();
+          }
+        });
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      alive = false;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [clearSessionToSignIn]);
+
   const refreshSession = useCallback(async () => {
     setState({ status: "loading" });
     setSignOutError(null);
@@ -64,22 +112,19 @@ export default function Shell({ children }: { children: ReactNode }) {
       const me = await getMe();
       setState(resolveReadyState(me));
     } catch (error: unknown) {
-      setCustomerId(null);
       if (isUnauthorized(error)) {
-        setState({ status: "unauthenticated" });
+        clearSessionToSignIn();
         return;
       }
+      setCustomerId(null);
       setState({ status: "error", message: userMessage(error) });
     }
-  }, []);
+  }, [clearSessionToSignIn]);
 
-  const handleSignedIn = useCallback(async () => {
-    const me = await getMe();
+  const handleSignedIn = useCallback((me: MeResponse) => {
     setSignOutError(null);
     setState(resolveReadyState(me));
   }, []);
-
-  const currentUserId = state.status === "ready" ? state.data.user.id : null;
 
   const selectCustomer = useCallback(
     (customerId: number) => {
@@ -96,13 +141,20 @@ export default function Shell({ children }: { children: ReactNode }) {
     setSignOutError(null);
     try {
       await logout();
+      if (currentUserId !== null) {
+        writeSelectedCustomerId(currentUserId, null);
+      }
       setCustomerId(null);
       window.location.reload();
     } catch (error: unknown) {
+      if (isUnauthorized(error)) {
+        clearSessionToSignIn();
+        return;
+      }
       setSignOutError(userMessage(error));
       setIsSigningOut(false);
     }
-  }, []);
+  }, [currentUserId, clearSessionToSignIn]);
 
   const session = useMemo<Session | null>(() => {
     if (state.status !== "ready") return null;

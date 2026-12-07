@@ -4,9 +4,11 @@ import { ApiError } from "@/lib/api";
 import {
   isAborted,
   isAccountRefusal,
+  isNonRetryableActionRefusal,
   isPermissionError,
   isRejectedArguments,
   isUnauthorized,
+  isUnsupportedAction,
   KNOWN_CODES,
   loginErrorMessage,
   permissionMessage,
@@ -94,9 +96,20 @@ describe("predicates", () => {
     expect(isAborted(new Error("aborted"))).toBe(false);
   });
 
-  it("detects unauthorized errors", () => {
+  it("detects unauthorized errors by code or 401 status", () => {
     expect(isUnauthorized(new ApiError("unauthorized", "x", 401))).toBe(true);
+    expect(isUnauthorized(new ApiError("session_expired", "x", 401))).toBe(true);
     expect(isUnauthorized(new ApiError("forbidden", "x", 403))).toBe(false);
+  });
+
+  it("detects unsupported action and non-retryable 400 refusals", () => {
+    expect(isUnsupportedAction(new ApiError("unknown_action", "Unknown action.", 200))).toBe(true);
+    expect(isUnsupportedAction(new ApiError("bad_request", "unknown action: list_items", 400))).toBe(true);
+    expect(isUnsupportedAction(new ApiError("bad_request", "The X-Customer-Id header is required.", 400))).toBe(false);
+
+    expect(isNonRetryableActionRefusal(new ApiError("unknown_action", "x", 200))).toBe(true);
+    expect(isNonRetryableActionRefusal(new ApiError("bad_request", "x", 400))).toBe(true);
+    expect(isNonRetryableActionRefusal(new ApiError("server_error", "x", 500))).toBe(false);
   });
 
   it("detects permission errors", () => {

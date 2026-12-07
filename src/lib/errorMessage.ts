@@ -9,6 +9,7 @@ const SENTENCE_OF_CODE: Record<string, string> = {
   forbidden: "You are not allowed to do this. Ask an administrator for access.",
   bad_request: "The request was not accepted. Reload the page and try again.",
   invalid_arguments: "Some values were not accepted. Check them and try again.",
+  unknown_action: "This operation is not available on this server.",
   server_error: "The server had a problem. Try again later.",
   http_error: GENERIC,
   bad_response: GENERIC,
@@ -32,7 +33,22 @@ export function isAborted(error: unknown): boolean {
 }
 
 export function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === "unauthorized";
+  return error instanceof ApiError && (error.status === 401 || error.code === "unauthorized");
+}
+
+export function isUnsupportedAction(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  return (
+    error.code === "unknown_action" ||
+    (error.status === 400 && error.message.toLowerCase().startsWith("unknown action"))
+  );
+}
+
+export function isNonRetryableActionRefusal(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.code === "unknown_action" || error.code === "bad_request" || error.status === 400)
+  );
 }
 
 export function isPermissionError(error: unknown): boolean {

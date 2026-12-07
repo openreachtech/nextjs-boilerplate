@@ -50,8 +50,10 @@ export type ApiRequestOptions = {
   method?: HttpMethod;
   body?: unknown;
   signal?: AbortSignal;
-  headers?: Record<string, string>;
+  headers?: HeadersInit;
 };
+
+export type UnauthorizedHandler = () => void;
 
 export class ApiError extends Error {
   readonly code: string;
@@ -78,6 +80,7 @@ export const CSRF_HEADER = "X-CSRFToken";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 let currentCustomerId: number | null = null;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
 
 export function setCustomerId(customerId: number | null): void {
   currentCustomerId = customerId;
@@ -85,6 +88,10 @@ export function setCustomerId(customerId: number | null): void {
 
 export function getCustomerId(): number | null {
   return currentCustomerId;
+}
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler;
 }
 
 export function readCsrfToken(cookieSource?: string): string | null {
@@ -145,26 +152,21 @@ function fieldsOf(body: unknown): FieldErrors | undefined {
   return count > 0 ? result : undefined;
 }
 
-function hasHeader(headers: Record<string, string>, target: string): boolean {
-  const lowered = target.toLowerCase();
-  return Object.keys(headers).some((key) => key.toLowerCase() === lowered);
-}
-
 export async function apiFetch<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase() as HttpMethod;
-  const headers: Record<string, string> = { ...options.headers };
+  const headers = new Headers(options.headers);
   const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
 
-  if (options.body !== undefined && !isFormData && !hasHeader(headers, "Content-Type")) {
-    headers["Content-Type"] = "application/json";
+  if (options.body !== undefined && !isFormData && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
   }
   if (currentCustomerId !== null) {
-    headers[CUSTOMER_HEADER] = String(currentCustomerId);
+    headers.set(CUSTOMER_HEADER, String(currentCustomerId));
   }
   if (!SAFE_METHODS.has(method)) {
     const csrfToken = readCsrfToken();
     if (csrfToken !== null) {
-      headers[CSRF_HEADER] = csrfToken;
+      headers.set(CSRF_HEADER, csrfToken);
     }
   }
 
@@ -184,20 +186,27 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
     throw new ApiError("network", "The server could not be reached.");
   }
 
-  if (response.status === 204) {
+  const hasNoBody = method === "HEAD" || response.status === 204;
+  if (hasNoBody && response.ok) {
     return undefined as T;
   }
 
   let parsed: unknown = null;
-  try {
-    parsed = await response.json();
-  } catch {
-    if (response.ok) {
-      throw new ApiError("bad_response", "The server answered with a body that is not JSON.", response.status);
+  if (!hasNoBody) {
+    try {
+      parsed = await response.json();
+    } catch {
+      if (response.ok) {
+        throw new ApiError("bad_response", "The server answered with a body that is not JSON.", response.status);
+      }
     }
   }
 
   if (!response.ok) {
+    if (response.status === 401 && path !== "/api/v1/login") {
+      setCustomerId(null);
+      unauthorizedHandler?.();
+    }
     const fallback = `The server answered ${response.status}.`;
     const code = stringPropertyOf(parsed, "code") ?? codeOfStatus(response.status);
     const detail = stringPropertyOf(parsed, "detail") ?? fallback;
@@ -268,8 +277,8 @@ export function getMe(signal?: AbortSignal): Promise<MeResponse> {
 }
 
 /** Signs in with credentials to establish a session cookie. Mutation, public (contract: POST /api/v1/login). */
-export async function login(credentials: LoginCredentials, signal?: AbortSignal): Promise<void> {
-  await apiFetch<unknown>("/api/v1/login", { method: "POST", body: credentials, signal });
+export function login(credentials: LoginCredentials, signal?: AbortSignal): Promise<MeResponse> {
+  return apiFetch<MeResponse>("/api/v1/login", { method: "POST", body: credentials, signal });
 }
 
 /** Signs out and clears the active session on the server. Mutation, requires sign-in (contract: POST /api/v1/logout). */

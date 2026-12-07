@@ -11,6 +11,7 @@ import {
   logout,
   readCsrfToken,
   setCustomerId,
+  setUnauthorizedHandler,
 } from "@/lib/api";
 
 const ACTION = "list_items";
@@ -32,6 +33,10 @@ function stubCookies(cookie: string) {
   vi.stubGlobal("document", { cookie });
 }
 
+function headerRecord(init?: RequestInit): Record<string, string> {
+  return Object.fromEntries(new Headers(init?.headers).entries());
+}
+
 async function failureOf(promise: Promise<unknown>): Promise<ApiError> {
   try {
     await promise;
@@ -44,6 +49,7 @@ async function failureOf(promise: Promise<unknown>): Promise<ApiError> {
 afterEach(() => {
   vi.unstubAllGlobals();
   setCustomerId(null);
+  setUnauthorizedHandler(null);
 });
 
 describe("readCsrfToken", () => {
@@ -72,7 +78,7 @@ describe("apiFetch", () => {
     }
 
     for (const [, init] of fetchMock.mock.calls) {
-      expect((init?.headers as Record<string, string>)["X-CSRFToken"]).toBeUndefined();
+      expect(new Headers(init?.headers).get("x-csrftoken")).toBeNull();
     }
   });
 
@@ -84,7 +90,7 @@ describe("apiFetch", () => {
 
       await apiFetch("/api/v1/example", { method, body: { a: 1 } });
       const [, init] = fetchMock.mock.calls[0];
-      expect((init?.headers as Record<string, string>)["X-CSRFToken"]).toBe("token-42");
+      expect(new Headers(init?.headers).get("x-csrftoken")).toBe("token-42");
     },
   );
 
@@ -99,10 +105,10 @@ describe("apiFetch", () => {
     setCustomerId(null);
     await apiFetch("/api/v1/me");
 
-    const headers = fetchMock.mock.calls.map(([, init]) => init?.headers as Record<string, string>);
-    expect(headers[0]["X-Customer-Id"]).toBeUndefined();
-    expect(headers[1]["X-Customer-Id"]).toBe("7");
-    expect(headers[2]["X-Customer-Id"]).toBeUndefined();
+    const headers = fetchMock.mock.calls.map(([, init]) => new Headers(init?.headers));
+    expect(headers[0].get("x-customer-id")).toBeNull();
+    expect(headers[1].get("x-customer-id")).toBe("7");
+    expect(headers[2].get("x-customer-id")).toBeNull();
   });
 
   it("keeps detail and fields from a 4xx route refusal", async () => {
@@ -133,6 +139,51 @@ describe("apiFetch", () => {
     stubFetch(answer(null, 204));
     expect(await apiFetch("/api/v1/logout", { method: "POST" })).toBeUndefined();
   });
+
+  it("does not parse a response body for HEAD requests", async () => {
+    stubFetch(new Response(null, { status: 200 }));
+    expect(await apiFetch("/api/v1/me", { method: "HEAD" })).toBeUndefined();
+  });
+
+  it("deduplicates lowercase caller account and CSRF headers via Headers", async () => {
+    stubCookies("csrftoken=fresh-csrf");
+    setCustomerId(7);
+    const fetchMock = stubFetch(answer({ ok: true }));
+
+    await apiFetch("/api/v1/example", {
+      method: "POST",
+      body: { a: 1 },
+      headers: { "x-customer-id": "999", "x-csrftoken": "stale-csrf" },
+    });
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init?.headers).toBeInstanceOf(Headers);
+    const headers = new Headers(init?.headers);
+    expect(headers.get("x-customer-id")).toBe("7");
+    expect(headers.get("x-csrftoken")).toBe("fresh-csrf");
+  });
+
+  it("clears the customer id and notifies the unauthorized handler on 401 outside login", async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    setCustomerId(7);
+    stubFetch(answer({ detail: "Sign in to continue." }, 401));
+
+    const failure = await failureOf(_call(ACTION));
+    expect(failure.status).toBe(401);
+    expect(getCustomerId()).toBeNull();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not invoke the unauthorized handler on a 401 from /api/v1/login", async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    stubFetch(answer({ detail: "Invalid username or password." }, 401));
+
+    const failure = await failureOf(login({ username: "alice", password: "wrong" }));
+    expect(failure.status).toBe(401);
+    expect(handler).not.toHaveBeenCalled();
+  });
 });
 
 describe("_call", () => {
@@ -151,10 +202,10 @@ describe("_call", () => {
     expect(url).toBe("/api/v1/call");
     expect(init?.method).toBe("POST");
     expect(init?.credentials).toBe("same-origin");
-    expect(init?.headers).toEqual({
-      "Content-Type": "application/json",
-      "X-Customer-Id": "12",
-      "X-CSRFToken": "read-csrf",
+    expect(headerRecord(init)).toEqual({
+      "content-type": "application/json",
+      "x-customer-id": "12",
+      "x-csrftoken": "read-csrf",
     });
     expect(JSON.parse(init?.body as string)).toEqual({
       action: ACTION,
@@ -285,7 +336,7 @@ describe("auth routes", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/v1/me");
     expect(init?.method).toBe("GET");
-    expect((init?.headers as Record<string, string>)["X-CSRFToken"]).toBeUndefined();
+    expect(new Headers(init?.headers).get("x-csrftoken")).toBeNull();
   });
 
   it("getMe throws unauthorized on 401", async () => {
@@ -293,15 +344,20 @@ describe("auth routes", () => {
     expect((await failureOf(getMe())).code).toBe("unauthorized");
   });
 
-  it("login posts credentials to /api/v1/login with CSRF header", async () => {
+  it("login posts credentials to /api/v1/login with CSRF header and returns MeResponse", async () => {
     stubCookies("csrftoken=csrf-login");
-    const fetchMock = stubFetch(answer({ ok: true }));
+    const me = {
+      user: { id: 1, username: "alice", email: "alice@example.com" },
+      customers: [{ id: 10, name: "Acme", can_write: true }],
+    };
+    const fetchMock = stubFetch(answer(me));
 
-    await login({ username: "alice", password: "secret" });
+    const response = await login({ username: "alice", password: "secret" });
+    expect(response).toEqual(me);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/v1/login");
     expect(init?.method).toBe("POST");
-    expect((init?.headers as Record<string, string>)["X-CSRFToken"]).toBe("csrf-login");
+    expect(new Headers(init?.headers).get("x-csrftoken")).toBe("csrf-login");
     expect(JSON.parse(init?.body as string)).toEqual({ username: "alice", password: "secret" });
   });
 
@@ -313,7 +369,7 @@ describe("auth routes", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/v1/logout");
     expect(init?.method).toBe("POST");
-    expect((init?.headers as Record<string, string>)["X-CSRFToken"]).toBe("csrf-logout");
+    expect(new Headers(init?.headers).get("x-csrftoken")).toBe("csrf-logout");
   });
 });
 
@@ -355,10 +411,10 @@ describe("listItems", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/v1/call");
     expect(init?.method).toBe("POST");
-    expect(init?.headers).toEqual({
-      "Content-Type": "application/json",
-      "X-Customer-Id": "7",
-      "X-CSRFToken": "read-post-csrf",
+    expect(headerRecord(init)).toEqual({
+      "content-type": "application/json",
+      "x-customer-id": "7",
+      "x-csrftoken": "read-post-csrf",
     });
     expect(JSON.parse(init?.body as string)).toEqual({
       action: "list_items",

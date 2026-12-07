@@ -4,11 +4,11 @@ import { useState, type FormEvent } from "react";
 
 import Button from "@/components/Button";
 import Notice from "@/components/Notice";
-import { ApiError, login, type FieldErrors } from "@/lib/api";
+import { ApiError, login, type FieldErrors, type MeResponse } from "@/lib/api";
 import { loginErrorMessage } from "@/lib/errorMessage";
 
 type Props = {
-  onSignedIn: () => Promise<void>;
+  onSignedIn: (me: MeResponse) => void;
 };
 
 const INPUT_CLASS =
@@ -31,8 +31,8 @@ export default function SignIn({ onSignedIn }: Props) {
     setFieldErrors({});
 
     try {
-      await login({ username, password });
-      await onSignedIn();
+      const me = await login({ username, password });
+      onSignedIn(me);
     } catch (error: unknown) {
       setErrorMessage(loginErrorMessage(error));
       if (error instanceof ApiError && error.fields !== undefined) {

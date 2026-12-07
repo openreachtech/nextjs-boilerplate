@@ -5,14 +5,27 @@ import { useEffect, useState } from "react";
 import Button from "@/components/Button";
 import EmptyState from "@/components/EmptyState";
 import LoadingRegion from "@/components/LoadingRegion";
-import Notice from "@/components/Notice";
+import Notice, { type NoticeTone } from "@/components/Notice";
 import { listItems, type ListItemsResult } from "@/lib/api";
-import { isAborted, userMessage } from "@/lib/errorMessage";
+import {
+  isAborted,
+  isNonRetryableActionRefusal,
+  isUnauthorized,
+  isUnsupportedAction,
+  userMessage,
+} from "@/lib/errorMessage";
 import { formatCreatedAt, itemStatusLabel } from "@/lib/itemFormat";
 import { ITEMS_PAGE_SIZE, pageState } from "@/lib/pagination";
 
 type Props = {
   customerId: number;
+};
+
+type FailureState = {
+  key: string;
+  tone: NoticeTone;
+  message: string;
+  retryable: boolean;
 };
 
 const STATUS_BADGE_CLASSES = {
@@ -24,7 +37,7 @@ export default function ItemsPanel({ customerId }: Props) {
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{ key: string; result: ListItemsResult } | null>(null);
-  const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
+  const [failed, setFailed] = useState<FailureState | null>(null);
 
   const requestKey = `${customerId}:${offset}:${attempt}`;
 
@@ -39,8 +52,31 @@ export default function ItemsPanel({ customerId }: Props) {
         setLoaded({ key: requestKey, result });
       })
       .catch((error: unknown) => {
-        if (!alive || isAborted(error)) return;
-        setFailed({ key: requestKey, message: userMessage(error) });
+        if (!alive || isAborted(error) || isUnauthorized(error)) return;
+        if (isUnsupportedAction(error)) {
+          setFailed({
+            key: requestKey,
+            tone: "info",
+            message: "The items list is not enabled on this server yet.",
+            retryable: false,
+          });
+          return;
+        }
+        if (isNonRetryableActionRefusal(error)) {
+          setFailed({
+            key: requestKey,
+            tone: "error",
+            message: userMessage(error),
+            retryable: false,
+          });
+          return;
+        }
+        setFailed({
+          key: requestKey,
+          tone: "error",
+          message: userMessage(error),
+          retryable: true,
+        });
       });
 
     return () => {
@@ -50,8 +86,8 @@ export default function ItemsPanel({ customerId }: Props) {
   }, [offset, requestKey]);
 
   const result = loaded?.key === requestKey ? loaded.result : null;
-  const errorMessage = failed?.key === requestKey ? failed.message : null;
-  const isLoading = result === null && errorMessage === null;
+  const failure = failed?.key === requestKey ? failed : null;
+  const isLoading = result === null && failure === null;
   const isEmpty = result !== null && result.items.length === 0;
   const paging = result !== null ? pageState(result.offset, result.limit, result.total, result.items.length) : null;
 
@@ -77,16 +113,18 @@ export default function ItemsPanel({ customerId }: Props) {
 
       {isLoading && <LoadingRegion label="Loading items..." />}
 
-      {errorMessage !== null && (
+      {failure !== null && (
         <Notice
-          tone="error"
+          tone={failure.tone}
           action={
-            <Button size="sm" onClick={handleRetry}>
-              Try again
-            </Button>
+            failure.retryable ? (
+              <Button size="sm" onClick={handleRetry}>
+                Try again
+              </Button>
+            ) : undefined
           }
         >
-          {errorMessage}
+          {failure.message}
         </Notice>
       )}
 
