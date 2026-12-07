@@ -1,0 +1,49 @@
+#### Regenerable output
+
+node_modules/
+/.next/
+/out/
+/coverage/
+/e2e/.artifacts/
+/test-results/
+/playwright-report/
+next-env.d.ts
+tsconfig.tsbuildinfo
+*.tgz
+.eslintcache
+
+#### OS files
+
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+.DS_Store
+
+#### Editor
+
+.vscode/*
+!.vscode/cspell.json
+!.vscode/settings.json
+
+#### Other lock files
+
+yarn.lock
+pnpm-lock.yaml
+bun.lockb
+
+#### Secrets and local env
+
+.env
+.env*.local
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.gpg
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
