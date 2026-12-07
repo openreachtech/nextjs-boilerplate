@@ -56,8 +56,11 @@ export function userMessage(error: unknown): string {
 
 export function loginErrorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return GENERIC;
-  const isAuthRefusal = error.status === 400 || error.status === 401 || error.status === 403;
-  if (isAuthRefusal && isSafeSentence(error.message)) {
+  if (error.status === 403) {
+    return "Reload the page and try again.";
+  }
+  const isCredentialRefusal = error.status === 400 || error.status === 401;
+  if (isCredentialRefusal && isSafeSentence(error.message)) {
     return error.message.trim();
   }
   if (error.code === "unauthorized") {

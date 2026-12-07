@@ -58,6 +58,12 @@ describe("loginErrorMessage", () => {
     );
   });
 
+  it("tells the user to reload on a 403 CSRF refusal instead of showing internal CSRF text", () => {
+    const sentence = loginErrorMessage(new ApiError("forbidden", "CSRF verification failed.", 403));
+    expect(sentence).toBe("Reload the page and try again.");
+    expect(sentence).not.toMatch(/CSRF/);
+  });
+
   it("uses the standard network sentence when the backend is unreachable", () => {
     expect(loginErrorMessage(new ApiError("network", "The server could not be reached."))).toMatch(
       /could not be reached/,

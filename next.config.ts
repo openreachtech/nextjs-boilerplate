@@ -16,6 +16,8 @@ export default function nextConfig(phase: string): NextConfig {
   if (phase === PHASE_DEVELOPMENT_SERVER) {
     const origin = resolveBackendOrigin();
     return {
+      agentRules: false,
+      experimental: { agentUpgrade: false },
       async rewrites() {
         return [{ source: "/api/:path*", destination: `${origin}/api/:path*` }];
       },

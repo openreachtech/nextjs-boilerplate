@@ -17,6 +17,23 @@ export type RecordedCall = {
   headers: Record<string, string>;
 };
 
+function callSignature(call: RecordedCall): string {
+  return JSON.stringify([call.method, call.path, call.operation, call.arguments]);
+}
+
+export function collapseConsecutiveDuplicates(calls: readonly RecordedCall[]): RecordedCall[] {
+  const collapsed: RecordedCall[] = [];
+  let previous: string | null = null;
+  for (const call of calls) {
+    const signature = callSignature(call);
+    if (signature !== previous) {
+      collapsed.push(call);
+      previous = signature;
+    }
+  }
+  return collapsed;
+}
+
 const CSRF_TOKEN = "mock-csrf-token";
 const CSRF_HEADER = "x-csrftoken";
 const CUSTOMER_HEADER = "x-customer-id";

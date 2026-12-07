@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { installMock } from "./mock/install";
+import { collapseConsecutiveDuplicates, installMock } from "./mock/install";
 
 test("SMOKE-1 signed-in user sees Home, their accounts, and write access on the active account", async ({ page }) => {
   const { calls } = await installMock(page);
@@ -11,7 +11,7 @@ test("SMOKE-1 signed-in user sees Home, their accounts, and write access on the 
   await expect(page.getByText("Write access")).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: "Acme" })).toContainText("Selected");
   await expect(page.getByRole("listitem").filter({ hasText: "Beta (read only)" })).toBeVisible();
-  expect(calls.filter((call) => call.path === "/api/v1/me").length).toBeGreaterThanOrEqual(1);
+  expect(collapseConsecutiveDuplicates(calls).filter((call) => call.path === "/api/v1/me")).toHaveLength(1);
 });
 
 test("SMOKE-2 switching to a read-only account persists across reload and explains read-only access", async ({
