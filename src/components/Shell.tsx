@@ -167,14 +167,23 @@ export default function Shell({ children }: { children: ReactNode }) {
               )}
 
               {isReadOnly && (
-                <div className="relative">
+                <div
+                  className="relative"
+                  onBlur={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget)) {
+                      setIsReadOnlyHintOpen(false);
+                    }
+                  }}
+                >
                   <button
                     type="button"
                     aria-expanded={isReadOnlyHintOpen}
                     aria-controls="readonly-badge-hint"
                     onClick={() => setIsReadOnlyHintOpen((open) => !open)}
-                    onFocus={() => setIsReadOnlyHintOpen(true)}
-                    onBlur={() => setIsReadOnlyHintOpen(false)}
+                    onKeyUp={(event) => {
+                      if (event.key === "Tab") setIsReadOnlyHintOpen(true);
+                      if (event.key === "Escape") setIsReadOnlyHintOpen(false);
+                    }}
                     className="rounded border border-info-border bg-info-surface px-2 py-0.5 text-xs font-medium text-info focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                   >
                     Read only
