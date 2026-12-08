@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: var(--color-neutral-50);
+  --color-foreground: var(--color-neutral-900);
+  --color-muted: var(--color-neutral-500);
+
+  --color-primary: var(--color-blue-700);
+  --color-primary-surface: var(--color-blue-50);
+  --color-primary-border: var(--color-blue-300);
+  --color-primary-fill: var(--color-blue-600);
+  --color-primary-foreground: #ffffff;
+
+  --color-info: var(--color-sky-700);
+  --color-info-surface: var(--color-sky-50);
+  --color-info-border: var(--color-sky-300);
+  --color-info-fill: var(--color-sky-700);
+  --color-info-foreground: #ffffff;
+
+  --color-success: var(--color-emerald-700);
+  --color-success-surface: var(--color-emerald-50);
+  --color-success-border: var(--color-emerald-300);
+  --color-success-fill: var(--color-emerald-700);
+  --color-success-foreground: #ffffff;
+
+  --color-warning: var(--color-amber-900);
+  --color-warning-surface: var(--color-amber-50);
+  --color-warning-border: var(--color-amber-300);
+  --color-warning-fill: var(--color-amber-600);
+  --color-warning-foreground: var(--color-neutral-950);
+
+  --color-danger: var(--color-rose-700);
+  --color-danger-surface: var(--color-rose-50);
+  --color-danger-border: var(--color-rose-300);
+  --color-danger-fill: var(--color-rose-600);
+  --color-danger-foreground: #ffffff;
+
+  --animate-loading-slide: loading-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes loading-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+
+  100% {
+    transform: translateX(250%);
+  }
+}
+
+@layer base {
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-background: var(--color-neutral-950);
+      --color-foreground: var(--color-neutral-100);
+      --color-muted: var(--color-neutral-400);
+
+      --color-primary: var(--color-blue-400);
+      --color-primary-surface: color-mix(in oklab, var(--color-blue-950) 30%, transparent);
+      --color-primary-border: color-mix(in oklab, var(--color-blue-700) 60%, transparent);
+      --color-primary-fill: var(--color-blue-500);
+      --color-primary-foreground: var(--color-neutral-950);
+
+      --color-info: var(--color-sky-300);
+      --color-info-surface: color-mix(in oklab, var(--color-sky-950) 30%, transparent);
+      --color-info-border: color-mix(in oklab, var(--color-sky-700) 60%, transparent);
+      --color-info-fill: var(--color-sky-500);
+      --color-info-foreground: var(--color-neutral-950);
+
+      --color-success: var(--color-emerald-300);
+      --color-success-surface: color-mix(in oklab, var(--color-emerald-950) 30%, transparent);
+      --color-success-border: color-mix(in oklab, var(--color-emerald-700) 60%, transparent);
+      --color-success-fill: var(--color-emerald-500);
+      --color-success-foreground: var(--color-neutral-950);
+
+      --color-warning: var(--color-amber-200);
+      --color-warning-surface: color-mix(in oklab, var(--color-amber-950) 30%, transparent);
+      --color-warning-border: color-mix(in oklab, var(--color-amber-700) 60%, transparent);
+      --color-warning-fill: var(--color-amber-400);
+      --color-warning-foreground: var(--color-neutral-950);
+
+      --color-danger: var(--color-rose-300);
+      --color-danger-surface: color-mix(in oklab, var(--color-rose-950) 30%, transparent);
+      --color-danger-border: color-mix(in oklab, var(--color-rose-700) 60%, transparent);
+      --color-danger-fill: var(--color-rose-500);
+      --color-danger-foreground: var(--color-neutral-950);
+    }
+  }
+}
