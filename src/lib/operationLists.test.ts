@@ -10,14 +10,13 @@ import {
   MOCK_FILE,
   compareLists,
   readClient,
-  readContract,
-  readMock,
   readReferences,
   readRepositoryLists,
   readTransport,
   type ClientFunction,
   type OperationLists,
 } from "@/lib/operationLists";
+import { readContract, readMock } from "@/lib/operationReaders";
 
 const FRONTEND_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
