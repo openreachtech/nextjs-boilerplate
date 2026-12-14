@@ -14,6 +14,7 @@ import {
   readMock,
   readReferences,
   readRepositoryLists,
+  readTransport,
   type ClientFunction,
   type OperationLists,
 } from "@/lib/operationLists";
@@ -28,6 +29,7 @@ const CONTRACT_TEXT = [
   "| method | path |",
   "| :-- | :-- |",
   "| `GET`, `POST` | `/api/v1/me` |",
+  "| `POST` | `/api/v1/call` |",
 ].join("\n");
 
 const CLIENT_TEXT = [
@@ -39,9 +41,12 @@ const CLIENT_TEXT = [
 const MOCK_TEXT = [
   "if (path === \"/api/v1/me\" && method === \"GET\") {}",
   "if (action === \"list_items\") {}",
+  "if (path === \"/api/v1/call\" && method === \"POST\") {}",
 ].join("\n");
 
 const CLIENT_FILE = "src/lib/api.ts";
+
+const TRANSPORT_ROUTE = "POST /api/v1/call";
 
 function clientFunctionsOf(text: string): ClientFunction[] {
   return readClient([{ file: CLIENT_FILE, text }]);
@@ -53,6 +58,7 @@ function listsWith(overrides: Partial<OperationLists>): OperationLists {
     clientFunctions: clientFunctionsOf(CLIENT_TEXT),
     mock: readMock({ file: "install.ts", text: MOCK_TEXT }),
     referenced: new Set(["listItems", "getMe"]),
+    transport: TRANSPORT_ROUTE,
     ...overrides,
   };
 }
@@ -69,6 +75,7 @@ describe("readContract", () => {
       "list_items",
       "GET /api/v1/me",
       "POST /api/v1/me",
+      TRANSPORT_ROUTE,
     ]);
   });
 
@@ -184,9 +191,22 @@ describe("readReferences", () => {
   });
 });
 
+describe("readTransport", () => {
+  it("reads the route _call sends every action to", () => {
+    expect(readTransport([{ file: CLIENT_FILE, text: CLIENT_TEXT }])).toBe(TRANSPORT_ROUTE);
+  });
+
+  it("refuses to pass when _call sends to no literal route", () => {
+    const text = "export async function _call(action: string) { return fetch(action); }";
+    expect(() => readTransport([{ file: CLIENT_FILE, text }])).toThrow(
+      `Cannot read the client list: ${CLIENT_FILE}:1 _call sends actions to no literal route`,
+    );
+  });
+});
+
 describe("readMock", () => {
   it("reads action branches and route handlers", () => {
-    expect([...readMock({ file: "install.ts", text: MOCK_TEXT })]).toEqual(["GET /api/v1/me", "list_items"]);
+    expect([...readMock({ file: "install.ts", text: MOCK_TEXT })]).toEqual(["GET /api/v1/me", "list_items", TRANSPORT_ROUTE]);
   });
 
   it("refuses to pass when the mock answers nothing", () => {
@@ -202,20 +222,33 @@ describe("compareLists", () => {
   });
 
   it("reports an action the contract does not declare", () => {
-    expect(compareLists(listsWith({ contract: new Set(["GET /api/v1/me"]) }))).toEqual([
+    expect(compareLists(listsWith({ contract: new Set(["GET /api/v1/me", TRANSPORT_ROUTE]) }))).toEqual([
       "listItems calls the action list_items, which the contract does not declare",
     ]);
   });
 
   it("reports a route the contract does not declare", () => {
-    expect(compareLists(listsWith({ contract: new Set(["list_items"]) }))).toEqual([
+    expect(compareLists(listsWith({ contract: new Set(["list_items", TRANSPORT_ROUTE]) }))).toEqual([
       "getMe calls the route GET /api/v1/me, which the contract does not declare",
     ]);
   });
 
   it("reports an operation the end-to-end mock does not answer", () => {
-    expect(compareLists(listsWith({ mock: new Set(["list_items"]) }))).toEqual([
+    expect(compareLists(listsWith({ mock: new Set(["list_items", TRANSPORT_ROUTE]) }))).toEqual([
       "getMe calls the route GET /api/v1/me, which the end-to-end mock does not answer",
+    ]);
+  });
+
+  it("reports a transport route the contract and the mock do not know", () => {
+    expect(compareLists(listsWith({ transport: "POST /api/v2/call" }))).toEqual([
+      "_call sends actions to the route POST /api/v2/call, which the contract does not declare",
+      "_call sends actions to the route POST /api/v2/call, which the end-to-end mock does not answer",
+    ]);
+  });
+
+  it("reports a transport route the mock does not answer", () => {
+    expect(compareLists(listsWith({ mock: new Set(["list_items", "GET /api/v1/me"]) }))).toEqual([
+      `_call sends actions to the route ${TRANSPORT_ROUTE}, which the end-to-end mock does not answer`,
     ]);
   });
 
