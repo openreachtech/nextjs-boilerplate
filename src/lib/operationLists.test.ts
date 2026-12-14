@@ -209,6 +209,20 @@ describe("readMock", () => {
     expect([...readMock({ file: "install.ts", text: MOCK_TEXT })]).toEqual(["GET /api/v1/me", "list_items", TRANSPORT_ROUTE]);
   });
 
+  it("reads a route handler whatever the order of its conditions", () => {
+    const text = [
+      "if (method === \"GET\" && path === \"/api/v1/me\") {}",
+      "if (path === \"/api/v1/login\" && isReady && method === \"POST\") {}",
+    ].join("\n");
+    expect([...readMock({ file: "install.ts", text })]).toEqual(["GET /api/v1/me", "POST /api/v1/login"]);
+  });
+
+  it("refuses to pass when a path is compared without a method", () => {
+    expect(() => readMock({ file: "install.ts", text: "if (path === \"/api/v1/me\") {}" })).toThrow(
+      "Cannot read the mock list: install.ts:1 compares path with /api/v1/me without a method",
+    );
+  });
+
   it("refuses to pass when the mock answers nothing", () => {
     expect(() => readMock({ file: "install.ts", text: "export const calls = [];" })).toThrow(
       "Cannot read the mock list: install.ts answers no action or route",
