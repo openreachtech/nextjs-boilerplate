@@ -340,19 +340,41 @@ function stringComparedWith(expression: ts.Expression, identifier: string): stri
   return null;
 }
 
+function isConjunction(node: ts.Node): node is ts.BinaryExpression {
+  return ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken;
+}
+
+function conjunctionRootOf(node: ts.Expression): ts.Expression {
+  let current: ts.Expression = node;
+  while (ts.isParenthesizedExpression(current.parent) || isConjunction(current.parent)) current = current.parent;
+  return current;
+}
+
+function conjunctsOf(expression: ts.Expression): ts.Expression[] {
+  if (ts.isParenthesizedExpression(expression)) return conjunctsOf(expression.expression);
+  return isConjunction(expression) ? [...conjunctsOf(expression.left), ...conjunctsOf(expression.right)] : [expression];
+}
+
 export function readMock(sourceText: SourceText): Set<string> {
+  const source = sourceFileOf(sourceText);
   const operations = new Set<string>();
 
-  walk(sourceFileOf(sourceText), (node) => {
+  walk(source, (node) => {
     if (!ts.isBinaryExpression(node)) return;
 
     const action = stringComparedWith(node, "action");
     if (action !== null) operations.add(action);
 
-    if (node.operatorToken.kind !== ts.SyntaxKind.AmpersandAmpersandToken) return;
-    const path = stringComparedWith(node.left, "path");
-    const method = stringComparedWith(node.right, "method");
-    if (path !== null && method !== null) operations.add(`${method.toUpperCase()} ${path}`);
+    const path = stringComparedWith(node, "path");
+    if (path === null) return;
+
+    const methods = conjunctsOf(conjunctionRootOf(node))
+      .map((conjunct) => stringComparedWith(conjunct, "method"))
+      .filter((method) => method !== null);
+    if (methods.length === 0) {
+      throw unreadable("mock", `${locationOf(source, node)} compares path with ${path} without a method`);
+    }
+    for (const method of methods) operations.add(`${method.toUpperCase()} ${path}`);
   });
 
   if (operations.size === 0) throw unreadable("mock", `${sourceText.file} answers no action or route`);
