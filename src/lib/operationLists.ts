@@ -8,7 +8,8 @@ export const CLIENT_DIRECTORY = "src/lib";
 export const CALLER_DIRECTORY = "src";
 export const MOCK_FILE = "e2e/mock/install.ts";
 
-const TRANSPORT_FUNCTIONS = new Set(["_call", "apiFetch"]);
+const ACTION_TRANSPORT = "_call";
+const TRANSPORT_FUNCTIONS = new Set([ACTION_TRANSPORT, "apiFetch"]);
 const HTTP_METHOD_PATTERN = /\b(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)\b/g;
 const ACTION_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
 const SKIPPED_FILE_PATTERN = /\.(test|spec)\.tsx?$|\.d\.ts$/;
@@ -35,6 +36,7 @@ export type OperationLists = {
   clientFunctions: readonly ClientFunction[];
   mock: ReadonlySet<string>;
   referenced: ReadonlySet<string>;
+  transport: string | null;
 };
 
 function unreadable(list: string, reason: string): Error {
@@ -222,7 +224,7 @@ function methodOf(call: ts.CallExpression): string | null {
 function operationOf(call: ts.CallExpression, callee: string): string | null {
   const [first] = call.arguments;
   if (first === undefined || !ts.isStringLiteral(first)) return null;
-  if (callee === "_call") return first.text;
+  if (callee === ACTION_TRANSPORT) return first.text;
 
   const method = methodOf(call);
   return method === null ? null : `${method} ${first.text}`;
@@ -269,6 +271,33 @@ export function readClient(files: readonly SourceText[]): ClientFunction[] {
 
   if (clientFunctions.size === 0) throw unreadable("client", "no exported function calls _call or apiFetch");
   return [...clientFunctions.values()];
+}
+
+export function readTransport(files: readonly SourceText[]): string | null {
+  const program = programOf(files);
+  const checker = program.getTypeChecker();
+
+  for (const source of sourcesOf(program, files).filter((source) => isClientFile(fileOf(source)))) {
+    const transport = source.statements.find((statement) => exportedFunctionNameOf(statement) === ACTION_TRANSPORT);
+    if (transport === undefined) continue;
+
+    const routes: string[] = [];
+    walk(transport, (node) => {
+      const transportCall = transportCallOf(checker, source, node);
+      if (transportCall === null) return;
+
+      const { callee, call } = transportCall;
+      const route = operationOf(call, callee);
+      if (route === null) throw unreadable("client", `${locationOf(source, node)} calls ${callee} without a literal operation`);
+      routes.push(route);
+    });
+    if (routes.length !== 1) {
+      const count = routes.length === 0 ? "no literal route" : "more than one route";
+      throw unreadable("client", `${locationOf(source, transport)} ${ACTION_TRANSPORT} sends actions to ${count}`);
+    }
+    return routes[0];
+  }
+  return null;
 }
 
 export function readReferences(files: readonly SourceText[], clientFunctions: readonly ClientFunction[]): Set<string> {
@@ -330,7 +359,7 @@ export function readMock(sourceText: SourceText): Set<string> {
   return operations;
 }
 
-export function compareLists({ contract, clientFunctions, mock, referenced }: OperationLists): string[] {
+export function compareLists({ contract, clientFunctions, mock, referenced, transport }: OperationLists): string[] {
   const defects: string[] = [];
 
   for (const { name, file, operations } of clientFunctions) {
@@ -344,6 +373,12 @@ export function compareLists({ contract, clientFunctions, mock, referenced }: Op
       }
     }
     if (!referenced.has(name)) defects.push(`${name} in ${file} is a client function nothing references`);
+  }
+
+  if (transport !== null) {
+    const sending = `${ACTION_TRANSPORT} sends actions to the route ${transport}`;
+    if (!contract.has(transport)) defects.push(`${sending}, which the contract does not declare`);
+    if (!mock.has(transport)) defects.push(`${sending}, which the end-to-end mock does not answer`);
   }
 
   return defects;
@@ -367,9 +402,14 @@ export function readRepositoryLists(root: string): OperationLists {
   const sources = sourceTextsUnder(root, CALLER_DIRECTORY, [".ts", ".tsx"]);
   const clientFunctions = readClient(sources);
   const referenced = readReferences(sources, clientFunctions);
+  const transport = readTransport(sources);
+  const callsAnAction = clientFunctions.some(({ operations }) => operations.some((operation) => !operation.includes(" ")));
+  if (transport === null && callsAnAction) {
+    throw unreadable("client", `actions are called, but no exported ${ACTION_TRANSPORT} was found`);
+  }
 
   if (!existsSync(join(root, MOCK_FILE))) throw unreadable("mock", `${MOCK_FILE} does not exist`);
   const mock = readMock({ file: MOCK_FILE, text: readFileSync(join(root, MOCK_FILE), "utf8") });
 
-  return { contract, clientFunctions, mock, referenced };
+  return { contract, clientFunctions, mock, referenced, transport };
 }
