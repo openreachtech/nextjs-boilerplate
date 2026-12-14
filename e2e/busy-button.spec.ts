@@ -37,7 +37,7 @@ test("the busy sign-in button keeps focus and blocks repeat form submissions", a
     login.resolve();
   }
 
-  await expect(page.getByRole("alert")).toContainText("Invalid username or password.");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Invalid username or password.");
   await expect(signIn).toBeEnabled();
   await expect(username).toHaveValue("example");
   expect(calls.filter((call) => call.path === "/api/v1/login")).toHaveLength(1);
