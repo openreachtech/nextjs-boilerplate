@@ -103,6 +103,18 @@ describe("readClient", () => {
     );
   });
 
+  it("reads a method under a quoted key", () => {
+    expect(clientFunctionsOf("export function add() { return apiFetch(\"/api/v1/items\", { \"method\": \"POST\" }); }")).toEqual([
+      { name: "add", file: CLIENT_FILE, operations: ["POST /api/v1/items"] },
+    ]);
+  });
+
+  it("refuses to pass when a spread may carry the method", () => {
+    expect(() => clientFunctionsOf("export function add(o: object) { return apiFetch(\"/api/v1/items\", { ...o }); }")).toThrow(
+      `Cannot read the client list: ${CLIENT_FILE}:1 calls apiFetch without a literal operation`,
+    );
+  });
+
   it("refuses to pass when no exported function calls the transport", () => {
     expect(() => clientFunctionsOf("export const API_BASE = \"\";")).toThrow(
       "Cannot read the client list: no exported function calls _call or apiFetch",
