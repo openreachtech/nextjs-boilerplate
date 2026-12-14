@@ -25,4 +25,5 @@ The contract of the paired backend, read by this frontend. A project replaces th
 | `GET` | `/api/healthz` | none | `{"ok": true}` | anyone, without signing in |
 | `GET` | `/api/v1/me` | none | `MeResponse`: `user` (`id`, `username`, `email`), `customers` (each `id`, `name`, `can_write`), ordered by name. Sets the `csrftoken` cookie, on 401 too | a signed-in user. Not signed in: 401 `{"detail": "Sign in to continue."}` |
 | `POST` | `/api/v1/login` | `username`, `password` | `MeResponse`, and a rotated `csrftoken` cookie. 400 with `fields` for an invalid payload, 401 for wrong credentials, 429 with `Retry-After` over the sign-in limit | anyone, with a valid CSRF token |
+| `POST` | `/api/v1/call` | `action`, `arguments`, and the `X-Customer-Id` header | the envelope above | a signed-in member of the account, with a valid CSRF token |
 | `POST` | `/api/v1/logout` | none | `{"ok": true}` | a signed-in user, with a valid CSRF token |
