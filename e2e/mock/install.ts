@@ -12,6 +12,7 @@ export type Scenario = {
   failingMe?: boolean;
   failingListItems?: ListItemsFailureMode;
   failingLogout?: boolean;
+  waitBeforeLogin?: Promise<void>;
 };
 
 export type RecordedCall = {
@@ -149,6 +150,7 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
     }
 
     if (path === "/api/v1/login" && method === "POST") {
+      await scenario.waitBeforeLogin;
       if (request.headers()[CSRF_HEADER] !== currentCsrfToken) {
         return refuse(route, 403, "CSRF verification failed.");
       }
