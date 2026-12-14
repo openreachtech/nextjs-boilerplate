@@ -23,6 +23,8 @@ Run `npm ci` first to install locked dependencies.
 
 CI runs `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, and `npm run e2e`.
 
+`npm test` includes `src/lib/operationLists.test.ts`, which fails when a client function in `src/lib/` calls an operation that the contract in `docs/contracts/` does not declare or that `e2e/mock/install.ts` does not answer, when nothing references a client function, and when it cannot read one of those lists. A project whose contract lives elsewhere points `CONTRACT_DIRECTORY` in that file at it.
+
 ## Environment
 
 The browser bundle holds no per-environment secrets or backend URLs. Two Node-side variables exist.
@@ -58,5 +60,6 @@ docker run --rm -p 8080:8080 -e PORT=8080 nextjs-app
 | `src/lib/` | Single API transport (`api.ts`), error wording, permissions, session, storage, pagination, formatting, navigation, and unit tests |
 | `e2e/` | Playwright smoke specs and browser-side API mock |
 | `docs/contexts/uiux-context.md` | UI/UX context template filled with stack defaults |
+| `docs/contracts/api.md` | Contract of the paired backend's actions and routes |
 | `server.mjs` | Zero-dependency production static server with `GET /healthz`, HTML security headers, and `SIGTERM` shutdown |
 | `Dockerfile` | Multi-stage build producing static files served by `server.mjs` |
