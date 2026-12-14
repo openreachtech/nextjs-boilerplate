@@ -183,6 +183,23 @@ describe("readReferences", () => {
     expect([...readReferences([{ file: CLIENT_FILE, text: CLIENT_TEXT }, screen], clientFunctions())]).toEqual([]);
   });
 
+  it("refuses to pass when a screen calls _call imported under an alias", () => {
+    const screen = {
+      file: "src/screens/Home.tsx",
+      text: "import { _call as call } from \"@/lib/api\";\nexport function Home() { call(\"list_items\"); }",
+    };
+    expect(() => readReferences([{ file: CLIENT_FILE, text: CLIENT_TEXT }, screen], clientFunctions())).toThrow(
+      "Cannot read the client list: src/screens/Home.tsx:2 calls _call outside src/lib/**/*.ts",
+    );
+  });
+
+  it("refuses to pass when a local import does not resolve", () => {
+    const screen = { file: "src/screens/Home.tsx", text: "import { listItems } from \"@/lib/missing\";" };
+    expect(() => readReferences([{ file: CLIENT_FILE, text: CLIENT_TEXT }, screen], clientFunctions())).toThrow(
+      "Cannot read the caller list: src/screens/Home.tsx:1 imports @/lib/missing, which does not resolve",
+    );
+  });
+
   it("refuses to pass when a screen calls the transport directly", () => {
     const screen = { file: "src/screens/Home.tsx", text: "export function Home() { _call(\"list_items\"); }" };
     expect(() => readReferences([screen], clientFunctions())).toThrow(
