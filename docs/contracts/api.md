@@ -1,6 +1,6 @@
 # api
 
-The contract of the paired backend, read by this frontend. A project replaces this file with the contract its plan pins, or points `CONTRACT_DIRECTORY` in `src/lib/operationLists.test.ts` at the directory that holds it.
+The contract of the paired backend, read by this frontend. A project replaces this file with the contract its plan pins, or points `CONTRACT_DIRECTORY` in `src/lib/operationLists.ts` at the directory that holds it.
 
 ## Envelope
 
