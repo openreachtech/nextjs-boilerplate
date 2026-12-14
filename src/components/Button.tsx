@@ -1,4 +1,6 @@
-import type { ButtonHTMLAttributes } from "react";
+"use client";
+
+import type { ButtonHTMLAttributes, MouseEvent } from "react";
 
 export type ButtonVariant = "primary" | "secondary" | "danger";
 export type ButtonSize = "sm" | "md";
@@ -11,7 +13,7 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & {
 };
 
 const BASE_CLASS =
-  "inline-flex items-center justify-center rounded-md border font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center rounded-md border font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary: "border-primary-fill bg-primary-fill text-primary-foreground hover:opacity-90",
@@ -33,17 +35,28 @@ export default function Button({
   disabled = false,
   type = "button",
   children,
+  onClick,
   ...rest
 }: Props) {
-  const isDisabled = disabled || busy;
+  const isBlocked = disabled || busy;
   const label = busy && busyLabel !== undefined ? busyLabel : children;
+
+  function handleClick(event: MouseEvent<HTMLButtonElement>) {
+    if (busy) {
+      event.preventDefault();
+      return;
+    }
+    onClick?.(event);
+  }
 
   return (
     <button
       {...rest}
       type={type}
-      disabled={isDisabled}
-      aria-busy={busy}
+      disabled={disabled}
+      aria-disabled={isBlocked || undefined}
+      aria-busy={busy || undefined}
+      onClick={handleClick}
       className={`${BASE_CLASS} ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]}`}
     >
       {label}
