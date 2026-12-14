@@ -321,4 +321,19 @@ describe("readRepositoryLists", () => {
     });
     expect(() => readRepositoryLists(repository)).toThrow(`Cannot read the mock list: ${MOCK_FILE} does not exist`);
   });
+
+  it("resolves an import of a local declaration file", () => {
+    const repository = repositoryWith({
+      [`${CONTRACT_DIRECTORY}/api.md`]: CONTRACT_TEXT,
+      [CLIENT_FILE]: CLIENT_TEXT,
+      "src/types/screen.d.ts": "export type ScreenName = string;",
+      "src/screens/Home.tsx": [
+        "import type { ScreenName } from \"@/types/screen\";",
+        "import { getMe, listItems } from \"@/lib/api\";",
+        "export function Home(name: ScreenName) { listItems(); getMe(); }",
+      ].join("\n"),
+      [MOCK_FILE]: MOCK_TEXT,
+    });
+    expect(compareLists(readRepositoryLists(repository))).toEqual([]);
+  });
 });
