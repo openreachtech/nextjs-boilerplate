@@ -12,6 +12,19 @@ const TRANSPORT_FUNCTIONS = new Set(["_call", "apiFetch"]);
 const HTTP_METHOD_PATTERN = /\b(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)\b/g;
 const ACTION_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
 const SKIPPED_FILE_PATTERN = /\.(test|spec)\.tsx?$|\.d\.ts$/;
+const LOCAL_SPECIFIER_PATTERN = /^(\.|@\/)/;
+const ASSET_SPECIFIER_PATTERN = /\.(?!tsx?$)[a-z0-9]+$/i;
+const VIRTUAL_ROOT = "/repository";
+
+const COMPILER_OPTIONS: ts.CompilerOptions = {
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  jsx: ts.JsxEmit.Preserve,
+  noLib: true,
+  types: [],
+  baseUrl: VIRTUAL_ROOT,
+  paths: { "@/*": ["src/*"] },
+};
 
 export type SourceText = { file: string; text: string };
 
@@ -87,9 +100,83 @@ function walk(node: ts.Node, visit: (node: ts.Node) => void): void {
   node.forEachChild((child) => walk(child, visit));
 }
 
-function transportCalleeOf(node: ts.Node): string | null {
-  if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return null;
-  return TRANSPORT_FUNCTIONS.has(node.expression.text) ? node.expression.text : null;
+function programOf(files: readonly SourceText[]): ts.Program {
+  const texts = new Map(files.map(({ file, text }) => [`${VIRTUAL_ROOT}/${file}`, text]));
+  const host: ts.CompilerHost = {
+    getSourceFile: (fileName, languageVersion) => {
+      const text = texts.get(fileName);
+      return text === undefined ? undefined : ts.createSourceFile(fileName, text, languageVersion, true);
+    },
+    getDefaultLibFileName: () => "lib.d.ts",
+    writeFile: () => undefined,
+    getCurrentDirectory: () => VIRTUAL_ROOT,
+    getCanonicalFileName: (fileName) => fileName,
+    useCaseSensitiveFileNames: () => true,
+    getNewLine: () => "\n",
+    fileExists: (fileName) => texts.has(fileName),
+    readFile: (fileName) => texts.get(fileName),
+    directoryExists: (directory) => [...texts.keys()].some((fileName) => fileName.startsWith(`${directory}/`)),
+  };
+  const program = ts.createProgram({ rootNames: [...texts.keys()], options: COMPILER_OPTIONS, host });
+
+  for (const fileName of texts.keys()) {
+    const source = program.getSourceFile(fileName) as ts.SourceFile;
+    for (const statement of source.statements) {
+      if (!ts.isImportDeclaration(statement) || statement.importClause === undefined) continue;
+      const specifier = (statement.moduleSpecifier as ts.StringLiteral).text;
+      if (!LOCAL_SPECIFIER_PATTERN.test(specifier) || ASSET_SPECIFIER_PATTERN.test(specifier)) continue;
+      if (ts.resolveModuleName(specifier, fileName, COMPILER_OPTIONS, host).resolvedModule === undefined) {
+        throw unreadable("caller", `${locationOf(source, statement)} imports ${specifier}, which does not resolve`);
+      }
+    }
+  }
+  return program;
+}
+
+function sourcesOf(program: ts.Program, files: readonly SourceText[]): ts.SourceFile[] {
+  return files.map(({ file }) => program.getSourceFile(`${VIRTUAL_ROOT}/${file}`) as ts.SourceFile);
+}
+
+function isClientFile(file: string): boolean {
+  return file.startsWith(`${CLIENT_DIRECTORY}/`) && file.endsWith(".ts");
+}
+
+function isInSpecifier(node: ts.Identifier): boolean {
+  const { parent } = node;
+  return ts.isImportSpecifier(parent) || ts.isImportClause(parent) || ts.isNamespaceImport(parent) || ts.isExportSpecifier(parent);
+}
+
+function declarationOf(checker: ts.TypeChecker, node: ts.Identifier): ts.NamedDeclaration | undefined {
+  const { parent } = node;
+  let symbol = ts.isShorthandPropertyAssignment(parent) && parent.name === node
+    ? checker.getShorthandAssignmentValueSymbol(parent)
+    : checker.getSymbolAtLocation(node);
+  if (symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0) symbol = checker.getAliasedSymbol(symbol);
+  return symbol?.declarations?.[0];
+}
+
+function declaredNameOf(declaration: ts.NamedDeclaration): string | null {
+  return declaration.name !== undefined && ts.isIdentifier(declaration.name) ? declaration.name.text : null;
+}
+
+function callOf(node: ts.Identifier): ts.CallExpression | null {
+  const callee = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node;
+  return ts.isCallExpression(callee.parent) && callee.parent.expression === callee ? callee.parent : null;
+}
+
+type TransportCall = { callee: string; call: ts.CallExpression };
+
+function transportCallOf(checker: ts.TypeChecker, source: ts.SourceFile, node: ts.Node): TransportCall | null {
+  if (!ts.isIdentifier(node) || isInSpecifier(node)) return null;
+
+  const declaration = declarationOf(checker, node);
+  if (declaration?.name === node) return null;
+
+  const call = callOf(node);
+  const name = declaration === undefined ? (call === null ? null : node.text) : declaredNameOf(declaration);
+  if (name === null || !TRANSPORT_FUNCTIONS.has(name)) return null;
+  if (call === null) throw unreadable("client", `${locationOf(source, node)} refers to ${name} without calling it`);
+  return { callee: name, call };
 }
 
 function isExported(statement: ts.Statement): boolean {
@@ -141,24 +228,30 @@ function operationOf(call: ts.CallExpression, callee: string): string | null {
   return method === null ? null : `${method} ${first.text}`;
 }
 
+function fileOf(source: ts.SourceFile): string {
+  return source.fileName.startsWith(`${VIRTUAL_ROOT}/`) ? source.fileName.slice(VIRTUAL_ROOT.length + 1) : source.fileName;
+}
+
 function locationOf(source: ts.SourceFile, node: ts.Node): string {
   const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
-  return `${source.fileName}:${line + 1}`;
+  return `${fileOf(source)}:${line + 1}`;
 }
 
 export function readClient(files: readonly SourceText[]): ClientFunction[] {
+  const program = programOf(files);
+  const checker = program.getTypeChecker();
   const clientFunctions = new Map<string, ClientFunction>();
 
-  for (const sourceText of files) {
-    const source = sourceFileOf(sourceText);
+  for (const source of sourcesOf(program, files).filter((source) => isClientFile(fileOf(source)))) {
     walk(source, (node) => {
-      const callee = transportCalleeOf(node);
-      if (callee === null) return;
+      const transportCall = transportCallOf(checker, source, node);
+      if (transportCall === null) return;
 
+      const { callee, call } = transportCall;
       const owner = exportedFunctionNameOf(enclosingStatementOf(node));
       if (owner !== null && TRANSPORT_FUNCTIONS.has(owner)) return;
 
-      const operation = operationOf(node as ts.CallExpression, callee);
+      const operation = operationOf(call, callee);
       if (operation === null) {
         throw unreadable("client", `${locationOf(source, node)} calls ${callee} without a literal operation`);
       }
@@ -166,8 +259,9 @@ export function readClient(files: readonly SourceText[]): ClientFunction[] {
         throw unreadable("client", `${locationOf(source, node)} calls ${callee} outside an exported function`);
       }
 
-      const key = `${sourceText.file}#${owner}`;
-      const clientFunction = clientFunctions.get(key) ?? { name: owner, file: sourceText.file, operations: [] };
+      const file = fileOf(source);
+      const key = `${file}#${owner}`;
+      const clientFunction = clientFunctions.get(key) ?? { name: owner, file, operations: [] };
       clientFunction.operations.push(operation);
       clientFunctions.set(key, clientFunction);
     });
@@ -180,24 +274,27 @@ export function readClient(files: readonly SourceText[]): ClientFunction[] {
 export function readReferences(files: readonly SourceText[], clientFunctions: readonly ClientFunction[]): Set<string> {
   if (files.length === 0) throw unreadable("caller", "no source file was found");
 
-  const clientFiles = new Set(clientFunctions.map(({ file }) => file));
-  const names = new Set(clientFunctions.map(({ name }) => name));
+  const program = programOf(files);
+  const checker = program.getTypeChecker();
+  const clientKeys = new Set(clientFunctions.map(({ name, file }) => `${file}#${name}`));
   const referenced = new Set<string>();
 
-  for (const sourceText of files) {
-    const source = sourceFileOf(sourceText);
+  for (const source of sourcesOf(program, files)) {
+    const file = fileOf(source);
     walk(source, (node) => {
-      const callee = transportCalleeOf(node);
-      if (callee !== null && !clientFiles.has(sourceText.file)) {
+      const transportCall = transportCallOf(checker, source, node);
+      if (transportCall !== null && !isClientFile(file)) {
+        const { callee } = transportCall;
         throw unreadable("client", `${locationOf(source, node)} calls ${callee} outside ${CLIENT_DIRECTORY}/**/*.ts`);
       }
-      if (!ts.isIdentifier(node) || !names.has(node.text)) return;
-      if (ts.isImportSpecifier(node.parent) || ts.isImportClause(node.parent)) return;
+      if (!ts.isIdentifier(node) || isInSpecifier(node)) return;
 
-      const isInDefiningFile = clientFunctions.some(
-        ({ name, file }) => name === node.text && file === sourceText.file,
-      );
-      if (!isInDefiningFile) referenced.add(node.text);
+      const declaration = declarationOf(checker, node);
+      if (declaration === undefined || declaration.name === node) return;
+
+      const name = declaredNameOf(declaration);
+      const declaringFile = fileOf(declaration.getSourceFile());
+      if (name !== null && declaringFile !== file && clientKeys.has(`${declaringFile}#${name}`)) referenced.add(name);
     });
   }
 
@@ -267,8 +364,9 @@ function sourceTextsUnder(root: string, directory: string, extensions: readonly 
 
 export function readRepositoryLists(root: string): OperationLists {
   const contract = readContract(sourceTextsUnder(root, CONTRACT_DIRECTORY, [".md"]));
-  const clientFunctions = readClient(sourceTextsUnder(root, CLIENT_DIRECTORY, [".ts"]));
-  const referenced = readReferences(sourceTextsUnder(root, CALLER_DIRECTORY, [".ts", ".tsx"]), clientFunctions);
+  const sources = sourceTextsUnder(root, CALLER_DIRECTORY, [".ts", ".tsx"]);
+  const clientFunctions = readClient(sources);
+  const referenced = readReferences(sources, clientFunctions);
 
   if (!existsSync(join(root, MOCK_FILE))) throw unreadable("mock", `${MOCK_FILE} does not exist`);
   const mock = readMock({ file: MOCK_FILE, text: readFileSync(join(root, MOCK_FILE), "utf8") });
