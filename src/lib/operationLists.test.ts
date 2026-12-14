@@ -115,6 +115,32 @@ describe("readClient", () => {
     );
   });
 
+  it("reads a call through an aliased or namespace import of _call", () => {
+    const orders = {
+      file: "src/lib/orders.ts",
+      text: [
+        "import { _call as call } from \"@/lib/api\";",
+        "import * as api from \"./api\";",
+        "export function listOrders() { return call(\"list_orders\"); }",
+        "export function addOrder() { return api._call(\"add_order\"); }",
+      ].join("\n"),
+    };
+    expect(readClient([{ file: CLIENT_FILE, text: CLIENT_TEXT }, orders]).slice(2)).toEqual([
+      { name: "listOrders", file: "src/lib/orders.ts", operations: ["list_orders"] },
+      { name: "addOrder", file: "src/lib/orders.ts", operations: ["add_order"] },
+    ]);
+  });
+
+  it("refuses to pass when _call is passed on instead of called", () => {
+    const orders = {
+      file: "src/lib/orders.ts",
+      text: "import { _call } from \"@/lib/api\";\nconst send = _call;\nexport function listOrders() { return send(\"list_orders\"); }",
+    };
+    expect(() => readClient([{ file: CLIENT_FILE, text: CLIENT_TEXT }, orders])).toThrow(
+      "Cannot read the client list: src/lib/orders.ts:2 refers to _call without calling it",
+    );
+  });
+
   it("refuses to pass when no exported function calls the transport", () => {
     expect(() => clientFunctionsOf("export const API_BASE = \"\";")).toThrow(
       "Cannot read the client list: no exported function calls _call or apiFetch",
@@ -133,6 +159,21 @@ describe("readReferences", () => {
     expect([...readReferences([{ file: CLIENT_FILE, text: CLIENT_TEXT }, screen], clientFunctions())]).toEqual([
       "listItems",
     ]);
+  });
+
+  it("counts a use through an aliased import", () => {
+    const screen = {
+      file: "src/screens/Home.tsx",
+      text: "import { listItems as fetchItems } from \"@/lib/api\";\nexport function Home() { fetchItems(); }",
+    };
+    expect([...readReferences([{ file: CLIENT_FILE, text: CLIENT_TEXT }, screen], clientFunctions())]).toEqual([
+      "listItems",
+    ]);
+  });
+
+  it("ignores a property that only shares the name of a client function", () => {
+    const screen = { file: "src/screens/Home.tsx", text: "export const state = { listItems: [] };" };
+    expect([...readReferences([{ file: CLIENT_FILE, text: CLIENT_TEXT }, screen], clientFunctions())]).toEqual([]);
   });
 
   it("refuses to pass when a screen calls the transport directly", () => {
