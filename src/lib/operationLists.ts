@@ -120,12 +120,16 @@ function methodOf(call: ts.CallExpression): string | null {
   if (options === undefined) return "GET";
   if (!ts.isObjectLiteralExpression(options)) return null;
 
-  const method = options.properties.find(
-    (property) => property.name !== undefined && ts.isIdentifier(property.name) && property.name.text === "method",
-  );
-  if (method === undefined) return "GET";
-  if (!ts.isPropertyAssignment(method) || !ts.isStringLiteral(method.initializer)) return null;
-  return method.initializer.text.toUpperCase();
+  let method: string | null = "GET";
+  for (const property of options.properties) {
+    const name = property.name;
+    if (name === undefined || ts.isComputedPropertyName(name)) return null;
+    if (!(ts.isIdentifier(name) || ts.isStringLiteralLike(name)) || name.text !== "method") continue;
+
+    const isLiteral = ts.isPropertyAssignment(property) && ts.isStringLiteralLike(property.initializer);
+    method = isLiteral ? property.initializer.text.toUpperCase() : null;
+  }
+  return method;
 }
 
 function operationOf(call: ts.CallExpression, callee: string): string | null {
