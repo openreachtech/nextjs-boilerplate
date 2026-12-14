@@ -23,7 +23,7 @@ Run `npm ci` first to install locked dependencies.
 
 CI runs `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, and `npm run e2e`.
 
-`npm test` includes `src/lib/operationLists.test.ts`, which fails when a client function in `src/lib/` calls an operation that the contract in `docs/contracts/` does not declare or that `e2e/mock/install.ts` does not answer, when nothing references a client function, and when it cannot read one of those lists. A project whose contract lives elsewhere points `CONTRACT_DIRECTORY` in that file at it.
+`npm test` includes `src/lib/operationLists.test.ts`, which runs the checker in `src/lib/operationLists.ts`. It fails when a client function in `src/lib/` calls an operation, or `_call` sends actions to a route, that the contract in `docs/contracts/` does not declare or that `e2e/mock/install.ts` does not answer, when nothing references a client function, and when it cannot read one of those lists. A project whose contract lives elsewhere points `CONTRACT_DIRECTORY` in `src/lib/operationLists.ts` at it.
 
 ## Environment
 
