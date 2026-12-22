@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const ORIGIN = "http://127.0.0.1:3000";
+const ORIGIN = `http://127.0.0.1:${process.env.PORT || "3000"}`;
 const NOTHING_LISTENS = "http://127.0.0.1:9";
 
 export default defineConfig({
