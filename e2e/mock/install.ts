@@ -262,6 +262,9 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
         customers = nextCustomers;
       }
     },
+    endSession() {
+      isSignedIn = false;
+    },
     holdNextMeRequest() {
       holdNextMe = true;
     },
