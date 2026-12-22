@@ -16,10 +16,10 @@ const BASE_CLASS =
   "inline-flex items-center justify-center rounded-md border font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: "border-primary-fill bg-primary-fill text-primary-foreground hover:opacity-90",
+  primary: "border-primary-fill bg-primary-fill text-primary-foreground enabled:not-aria-disabled:hover:border-primary-fill-hover enabled:not-aria-disabled:hover:bg-primary-fill-hover",
   secondary:
     "border-neutral-500 bg-white text-foreground hover:bg-neutral-100 dark:bg-neutral-900 dark:hover:bg-neutral-800",
-  danger: "border-danger-fill bg-danger-fill text-danger-foreground hover:opacity-90",
+  danger: "border-danger-fill bg-danger-fill text-danger-foreground enabled:not-aria-disabled:hover:border-danger-fill-hover enabled:not-aria-disabled:hover:bg-danger-fill-hover",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

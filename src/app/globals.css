@@ -9,6 +9,7 @@
   --color-primary-surface: var(--color-blue-50);
   --color-primary-border: var(--color-blue-300);
   --color-primary-fill: var(--color-blue-600);
+  --color-primary-fill-hover: var(--color-blue-700);
   --color-primary-foreground: #ffffff;
 
   --color-info: var(--color-sky-700);
@@ -33,6 +34,7 @@
   --color-danger-surface: var(--color-rose-50);
   --color-danger-border: var(--color-rose-300);
   --color-danger-fill: var(--color-rose-600);
+  --color-danger-fill-hover: var(--color-rose-700);
   --color-danger-foreground: #ffffff;
 
   --animate-loading-slide: loading-slide 1.2s ease-in-out infinite;
@@ -63,6 +65,7 @@
       --color-primary-surface: color-mix(in oklab, var(--color-blue-950) 30%, transparent);
       --color-primary-border: color-mix(in oklab, var(--color-blue-700) 60%, transparent);
       --color-primary-fill: var(--color-blue-500);
+      --color-primary-fill-hover: var(--color-blue-400);
       --color-primary-foreground: var(--color-neutral-950);
 
       --color-info: var(--color-sky-300);
@@ -87,6 +90,7 @@
       --color-danger-surface: color-mix(in oklab, var(--color-rose-950) 30%, transparent);
       --color-danger-border: color-mix(in oklab, var(--color-rose-700) 60%, transparent);
       --color-danger-fill: var(--color-rose-500);
+      --color-danger-fill-hover: var(--color-rose-400);
       --color-danger-foreground: var(--color-neutral-950);
     }
   }
