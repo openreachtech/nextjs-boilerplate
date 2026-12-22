@@ -20,6 +20,7 @@ import {
 import { isUnauthorized, userMessage } from "@/lib/errorMessage";
 import { isActivePath } from "@/lib/navigation";
 import { describeAccess, sessionOf, type Session, type SessionData } from "@/lib/session";
+import { expectSession, takeSessionEnded } from "@/lib/sessionEnd";
 import { clearAllSelectedCustomers, readSelectedCustomerId, writeSelectedCustomerId } from "@/lib/storage";
 import SignIn from "@/screens/signIn/SignIn";
 
@@ -27,7 +28,7 @@ export const NAV_ITEMS = [{ href: "/", label: "Home" }] as const;
 
 type ShellState =
   | { status: "loading" }
-  | { status: "unauthenticated" }
+  | { status: "unauthenticated"; hasSessionEnded: boolean }
   | { status: "error"; message: string }
   | { status: "ready"; data: SessionData };
 
@@ -47,13 +48,21 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   const currentUserId = state.status === "ready" ? state.data.user.id : null;
 
+  const enterSession = useCallback((me: MeResponse) => {
+    expectSession(true);
+    setState(resolveReadyState(me));
+  }, []);
+
   const clearSessionToSignIn = useCallback(() => {
+    const hasSessionEnded = takeSessionEnded();
     advanceSessionGeneration();
     clearAllSelectedCustomers();
     setCustomerId(null);
     setSignOutError(null);
     setIsSigningOut(false);
-    setState({ status: "unauthenticated" });
+    setState((current) =>
+      current.status === "unauthenticated" ? current : { status: "unauthenticated", hasSessionEnded },
+    );
   }, []);
 
   useEffect(() => {
@@ -69,7 +78,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     getMe()
       .then((me) => {
         if (!alive || getSessionGeneration() !== generation) return;
-        setState(resolveReadyState(me));
+        enterSession(me);
       })
       .catch((error: unknown) => {
         if (!alive || getSessionGeneration() !== generation) return;
@@ -83,7 +92,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
     };
-  }, [clearSessionToSignIn]);
+  }, [clearSessionToSignIn, enterSession]);
 
   useEffect(() => {
     let alive = true;
@@ -98,7 +107,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         .then((me) => {
           if (!alive || seq !== latestSeq || getSessionGeneration() !== generation) return;
           setSignOutError(null);
-          setState(resolveReadyState(me));
+          enterSession(me);
         })
         .catch((error: unknown) => {
           if (!alive || seq !== latestSeq || getSessionGeneration() !== generation) return;
@@ -116,7 +125,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       alive = false;
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [clearSessionToSignIn]);
+  }, [clearSessionToSignIn, enterSession]);
 
   const refreshSession = useCallback(async () => {
     setState({ status: "loading" });
@@ -125,7 +134,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     try {
       const me = await getMe();
       if (getSessionGeneration() !== generation) return;
-      setState(resolveReadyState(me));
+      enterSession(me);
     } catch (error: unknown) {
       if (getSessionGeneration() !== generation) return;
       if (isUnauthorized(error)) {
@@ -135,12 +144,12 @@ export default function Shell({ children }: { children: ReactNode }) {
       setCustomerId(null);
       setState({ status: "error", message: userMessage(error) });
     }
-  }, [clearSessionToSignIn]);
+  }, [clearSessionToSignIn, enterSession]);
 
   const handleSignedIn = useCallback((me: MeResponse) => {
     setSignOutError(null);
-    setState(resolveReadyState(me));
-  }, []);
+    enterSession(me);
+  }, [enterSession]);
 
   const selectCustomer = useCallback(
     (customerId: number) => {
@@ -153,6 +162,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    expectSession(false);
     setIsSigningOut(true);
     setSignOutError(null);
     const generation = getSessionGeneration();
@@ -168,6 +178,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         clearSessionToSignIn();
         return;
       }
+      expectSession(true);
       setSignOutError(userMessage(error));
       setIsSigningOut(false);
     }
@@ -280,7 +291,7 @@ export default function Shell({ children }: { children: ReactNode }) {
 
       <main className="mx-auto max-w-5xl px-6 py-6">
         {state.status === "loading" && <LoadingRegion label="Loading session..." />}
-        {state.status === "unauthenticated" && <SignIn onSignedIn={handleSignedIn} />}
+        {state.status === "unauthenticated" && <SignIn hasSessionEnded={state.hasSessionEnded} onSignedIn={handleSignedIn} />}
         {state.status === "error" && (
           <Notice
             tone="error"
