@@ -13,7 +13,7 @@ Run `npm ci` first to install locked dependencies.
 
 | Command | Purpose |
 |---|---|
-| `npm run dev` | Starts Next.js dev server on `127.0.0.1:3000` and forwards `/api/*` to `BACKEND_ORIGIN` |
+| `npm run dev` | Starts Next.js dev server on `127.0.0.1:$PORT` and forwards `/api/*` to `BACKEND_ORIGIN` |
 | `npm run lint` | Runs ESLint (`eslint .`) |
 | `npm run typecheck` | Runs TypeScript check (`tsc --noEmit`) |
 | `npm test` | Runs Vitest unit tests (`vitest run`) |
@@ -32,9 +32,9 @@ The browser bundle holds no per-environment secrets or backend URLs. Two Node-si
 | Variable | Meaning | Default |
 |---|---|---|
 | `BACKEND_ORIGIN` | Backend origin that `next dev` forwards `/api/*` to | `http://127.0.0.1:8000` |
-| `PORT` | Port that `server.mjs` (and the container image) listens on | `3000` |
+| `PORT` | Port that `next dev`, the server of `npm run e2e` and `server.mjs` (and the container image) listen on | `3000` |
 
-In development, `next dev` listens on port `3000` and forwards `/api/*` to Django's default `runserver` address (`http://127.0.0.1:8000`). The Django backend's development settings must include `http://localhost:3000` and `http://127.0.0.1:3000` in `CSRF_TRUSTED_ORIGINS` so CSRF-protected `POST` calls from the dev server are accepted.
+In development, `next dev` forwards `/api/*` to Django's default `runserver` address (`http://127.0.0.1:8000`). The Django backend's development settings must include `http://localhost:3000` and `http://127.0.0.1:3000` in `CSRF_TRUSTED_ORIGINS` so CSRF-protected `POST` calls from the dev server are accepted. On another `PORT`, list the origins with that port instead.
 
 `npm run e2e` sets `BACKEND_ORIGIN` to `http://127.0.0.1:9`, where nothing listens, so any unmocked request fails loudly.
 

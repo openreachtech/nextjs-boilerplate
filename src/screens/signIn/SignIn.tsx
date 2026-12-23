@@ -8,13 +8,14 @@ import { ApiError, login, type FieldErrors, type MeResponse } from "@/lib/api";
 import { loginErrorMessage } from "@/lib/errorMessage";
 
 type Props = {
+  hasSessionEnded: boolean;
   onSignedIn: (me: MeResponse) => void;
 };
 
 const INPUT_CLASS =
   "w-full rounded-md border border-neutral-500 bg-white px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary dark:bg-neutral-950";
 
-export default function SignIn({ onSignedIn }: Props) {
+export default function SignIn({ hasSessionEnded, onSignedIn }: Props) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -47,6 +48,7 @@ export default function SignIn({ onSignedIn }: Props) {
     <section className="mx-auto mt-8 max-w-sm rounded-lg border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-neutral-900">
       <h1 className="m-0 text-xl font-semibold text-foreground">Sign in</h1>
       <form className="mt-4 flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
+        {hasSessionEnded && <Notice tone="warning">Your session ended. Sign in again to continue.</Notice>}
         {errorMessage !== null && <Notice tone="error">{errorMessage}</Notice>}
 
         <div className="flex flex-col gap-1">

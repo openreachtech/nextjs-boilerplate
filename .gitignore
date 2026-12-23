@@ -34,8 +34,8 @@ bun.lockb
 
 #### Secrets and local env
 
-.env
-.env*.local
+.env*
+!.env.example
 *.pem
 *.key
 *.p12
