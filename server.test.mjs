@@ -2,9 +2,25 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createStaticServer, resolveStaticFile } from "./server.mjs";
+
+const LARGE_FILE_BYTES = 32 * 1024 * 1024;
+
+const { openedStreams } = vi.hoisted(() => ({ openedStreams: [] }));
+
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal();
+  return {
+    ...fs,
+    createReadStream: (filePath) => {
+      const stream = fs.createReadStream(filePath.replace("unreadable.txt", "gone.txt"));
+      openedStreams.push(stream);
+      return stream;
+    },
+  };
+});
 
 let tempDir;
 
@@ -17,6 +33,8 @@ beforeAll(() => {
   writeFileSync(path.join(tempDir, "nested", "index.html"), "<html>nested</html>");
   mkdirSync(path.join(tempDir, "_next", "static"), { recursive: true });
   writeFileSync(path.join(tempDir, "_next", "static", "app.js"), "console.log(1);");
+  writeFileSync(path.join(tempDir, "unreadable.txt"), "text");
+  writeFileSync(path.join(tempDir, "large.bin"), Buffer.alloc(LARGE_FILE_BYTES));
 });
 
 afterAll(() => {
@@ -36,6 +54,13 @@ function sendRawRequest(port, rawRequest) {
     socket.on("end", () => resolve(response));
     socket.on("error", reject);
   });
+}
+
+function messagesLoggedFor(log, urlPath) {
+  return log.mock.calls
+    .map(([line]) => JSON.parse(line))
+    .filter((entry) => entry.path === urlPath)
+    .map((entry) => entry.message);
 }
 
 describe("resolveStaticFile", () => {
@@ -145,6 +170,63 @@ describe("createStaticServer", () => {
         expect(response.headers.get("referrer-policy")).toBe("same-origin");
       }
     } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("closes the file when the client breaks off a download, and logs no error", async () => {
+    const log = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const server = createStaticServer(tempDir);
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+    try {
+      const socket = net.createConnection({ host: "127.0.0.1", port: server.address().port }, () => {
+        socket.write("GET /large.bin HTTP/1.1\r\nHost: localhost\r\n\r\n");
+      });
+      await new Promise((resolve) => socket.once("data", resolve));
+      const file = openedStreams.at(-1);
+      expect(file.closed).toBe(false);
+      socket.destroy();
+
+      await vi.waitFor(() => expect(file.closed).toBe(true));
+      await vi.waitFor(() => expect(messagesLoggedFor(log, "/large.bin")).toEqual(["request_aborted"]));
+    } finally {
+      log.mockRestore();
+      openedStreams.at(-1)?.destroy();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("sends a whole large file and logs one request", async () => {
+    const log = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const server = createStaticServer(tempDir);
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/large.bin`);
+      expect((await response.arrayBuffer()).byteLength).toBe(LARGE_FILE_BYTES);
+      await vi.waitFor(() =>
+        expect(messagesLoggedFor(log, "/large.bin")).toEqual(["request"]),
+      );
+    } finally {
+      log.mockRestore();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("breaks the connection off when the file cannot be read, and logs the error", async () => {
+    const log = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const server = createStaticServer(tempDir);
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+    try {
+      const answer = fetch(`http://127.0.0.1:${server.address().port}/unreadable.txt`).then((response) =>
+        response.text(),
+      );
+      await expect(answer).rejects.toThrow();
+      expect(messagesLoggedFor(log, "/unreadable.txt")).toEqual(["file_read_error"]);
+    } finally {
+      log.mockRestore();
       await new Promise((resolve) => server.close(resolve));
     }
   });
