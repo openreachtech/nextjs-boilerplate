@@ -22,10 +22,14 @@ vi.mock("node:fs", async (importOriginal) => {
   };
 });
 
+let parentDir;
 let tempDir;
 
 beforeAll(() => {
-  tempDir = mkdtempSync(path.join(os.tmpdir(), "nextjs-static-server-"));
+  parentDir = mkdtempSync(path.join(os.tmpdir(), "nextjs-static-server-"));
+  writeFileSync(path.join(parentDir, "outside.txt"), "outside the root");
+  tempDir = path.join(parentDir, "out");
+  mkdirSync(tempDir);
   writeFileSync(path.join(tempDir, "index.html"), "<html>home</html>");
   writeFileSync(path.join(tempDir, "404.html"), "<html>not found</html>");
   writeFileSync(path.join(tempDir, "about.html"), "<html>about</html>");
@@ -38,7 +42,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  rmSync(tempDir, { recursive: true, force: true });
+  rmSync(parentDir, { recursive: true, force: true });
 });
 
 function sendRawRequest(port, rawRequest) {
@@ -93,15 +97,17 @@ describe("resolveStaticFile", () => {
     });
   });
 
-  it("rejects path traversal and malformed percent encodings", () => {
-    expect(resolveStaticFile(tempDir, "/../package.json")).toEqual({
-      filePath: path.join(tempDir, "404.html"),
-      status: 404,
-    });
-    expect(resolveStaticFile(tempDir, "/%2e%2e/package.json")).toEqual({
-      filePath: path.join(tempDir, "404.html"),
-      status: 404,
-    });
+  it.each(["/../outside.txt", "/%2e%2e/outside.txt", "/%2e%2e%2foutside.txt", "/nested/../../outside.txt"])(
+    "answers 404 to %s, a file that exists outside the root",
+    (urlPath) => {
+      expect(resolveStaticFile(tempDir, urlPath)).toEqual({
+        filePath: path.join(tempDir, "404.html"),
+        status: 404,
+      });
+    },
+  );
+
+  it("answers 404 to a malformed percent encoding", () => {
     expect(resolveStaticFile(tempDir, "/%E0%A4%A")).toEqual({
       filePath: path.join(tempDir, "404.html"),
       status: 404,
