@@ -20,7 +20,7 @@ import {
 import { isUnauthorized, userMessage } from "@/lib/errorMessage";
 import { isActivePath } from "@/lib/navigation";
 import { describeAccess, sessionOf, type Session, type SessionData } from "@/lib/session";
-import { expectSession, takeSessionEnded } from "@/lib/sessionEnd";
+import { cancelSignOut, expectSession, startSignOut, takeSessionEnded } from "@/lib/sessionEnd";
 import { clearAllSelectedCustomers, readSelectedCustomerId, writeSelectedCustomerId } from "@/lib/storage";
 import SignIn from "@/screens/signIn/SignIn";
 
@@ -49,7 +49,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const currentUserId = state.status === "ready" ? state.data.user.id : null;
 
   const enterSession = useCallback((me: MeResponse) => {
-    expectSession(true);
+    expectSession();
     setState(resolveReadyState(me));
   }, []);
 
@@ -162,7 +162,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
-    expectSession(false);
+    startSignOut();
     setIsSigningOut(true);
     setSignOutError(null);
     const generation = getSessionGeneration();
@@ -178,7 +178,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         clearSessionToSignIn();
         return;
       }
-      expectSession(true);
+      cancelSignOut();
       setSignOutError(userMessage(error));
       setIsSigningOut(false);
     }
