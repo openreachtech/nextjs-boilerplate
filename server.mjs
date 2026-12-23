@@ -1,6 +1,7 @@
 import { createReadStream, statSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
+import { pipeline } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DEFAULT_PORT = 3000;
@@ -168,18 +169,17 @@ export function createStaticServer(outDir) {
       return;
     }
 
-    const stream = createReadStream(filePath);
-    stream.on("error", () => {
-      if (!res.headersSent) {
-        res.writeHead(500);
+    pipeline(createReadStream(filePath), res, (error) => {
+      if (!error) {
+        writeLog("INFO", "request", { method, path: pathname, status });
+        return;
       }
-      res.end();
+      if (error.code === "ERR_STREAM_PREMATURE_CLOSE") {
+        writeLog("INFO", "request_aborted", { method, path: pathname, status });
+        return;
+      }
       writeLog("ERROR", "file_read_error", { method, path: pathname, status: 500 });
     });
-    stream.on("end", () => {
-      writeLog("INFO", "request", { method, path: pathname, status });
-    });
-    stream.pipe(res);
   });
 }
 
