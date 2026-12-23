@@ -1,8 +1,10 @@
 const SESSION_EXPECTED_KEY = "sessionExpected";
 
+let isSessionExpected = false;
 let isSigningOut = false;
 
 function rememberSession(): void {
+  isSessionExpected = true;
   try {
     window.sessionStorage.setItem(SESSION_EXPECTED_KEY, "1");
   } catch {
@@ -11,12 +13,14 @@ function rememberSession(): void {
 }
 
 function forgetSession(): boolean {
+  const wasExpected = isSessionExpected;
+  isSessionExpected = false;
   try {
-    const isExpected = window.sessionStorage.getItem(SESSION_EXPECTED_KEY) !== null;
+    const isStored = window.sessionStorage.getItem(SESSION_EXPECTED_KEY) !== null;
     window.sessionStorage.removeItem(SESSION_EXPECTED_KEY);
-    return isExpected;
+    return wasExpected || isStored;
   } catch {
-    return false;
+    return wasExpected;
   }
 }
 

@@ -68,7 +68,16 @@ describe("takeSessionEnded", () => {
     expect(takeSessionEnded()).toBe(true);
   });
 
-  it("answers false where the browser refuses the storage", () => {
+  it("answers true for the session that follows a sign-out", () => {
+    expectSession();
+    startSignOut();
+    takeSessionEnded();
+    expectSession();
+
+    expect(takeSessionEnded()).toBe(true);
+  });
+
+  it("still answers within the page where the browser refuses the storage", () => {
     vi.stubGlobal("window", {
       get sessionStorage() {
         throw new Error("The storage is refused.");
@@ -76,6 +85,7 @@ describe("takeSessionEnded", () => {
     });
     expectSession();
 
+    expect(takeSessionEnded()).toBe(true);
     expect(takeSessionEnded()).toBe(false);
   });
 });
