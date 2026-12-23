@@ -20,6 +20,13 @@ describe("Button", () => {
     expect(html).toContain(' disabled=""');
   });
 
+  it.each(["primary", "danger"] as const)("changes the fill of a %s button under the pointer, never its opacity", (variant) => {
+    const html = renderToStaticMarkup(<Button variant={variant}>Save</Button>);
+
+    expect(html).toContain(`hover:bg-${variant}-fill-hover`);
+    expect(html).not.toContain("hover:opacity");
+  });
+
   it("cancels the default action and skips onClick while busy", () => {
     const onClick = vi.fn();
     const preventDefault = vi.fn();

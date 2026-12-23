@@ -13,6 +13,7 @@ export type Scenario = {
   failingListItems?: ListItemsFailureMode;
   failingLogout?: boolean;
   waitBeforeLogin?: Promise<void>;
+  waitBeforeLogout?: Promise<void>;
 };
 
 export type RecordedCall = {
@@ -132,12 +133,14 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
       if (holdNextMe) {
         holdNextMe = false;
         const wasSignedIn = isSignedIn;
+        const answer: MeResponse = { user: currentUser, customers };
         await new Promise<void>((resolve) => {
           releaseHeldMe = resolve;
         });
         if (!wasSignedIn) {
           return refuse(route, 401, "Sign in to continue.");
         }
+        return route.fulfill({ status: 200, headers: csrfCookieHeaders(currentCsrfToken), json: answer });
       }
       if (failingMe) {
         return refuse(route, 500, "Internal server error.", csrfCookieHeaders(currentCsrfToken));
@@ -173,6 +176,7 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
     }
 
     if (path === "/api/v1/logout" && method === "POST") {
+      await scenario.waitBeforeLogout;
       if (request.headers()[CSRF_HEADER] !== currentCsrfToken) {
         return refuse(route, 403, "CSRF verification failed.");
       }
@@ -261,6 +265,9 @@ export async function installMock(page: Page, scenario: Scenario = {}) {
       if (nextCustomers !== undefined) {
         customers = nextCustomers;
       }
+    },
+    endSession() {
+      isSignedIn = false;
     },
     holdNextMeRequest() {
       holdNextMe = true;
