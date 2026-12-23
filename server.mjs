@@ -6,6 +6,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DEFAULT_PORT = 3000;
 const SHUTDOWN_TIMEOUT_MS = 9000;
+const IDLE_TIMEOUT_MS = 60_000;
+const CLIENT_GONE_CODES = new Set(["ECONNRESET", "EPIPE", "ERR_STREAM_PREMATURE_CLOSE"]);
 
 const MIME_TYPES = {
   ".css": "text/css; charset=utf-8",
@@ -111,8 +113,45 @@ function writeLog(severity, message, fields = {}) {
   process.stdout.write(`${JSON.stringify({ severity, message, ...fields })}\n`);
 }
 
+function sendFile(res, filePath, { status, headers, logFields }) {
+  const file = createReadStream(filePath);
+
+  function answerUnreadable() {
+    res.writeHead(500, {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.end("Internal Server Error\n");
+    writeLog("ERROR", "file_read_error", { ...logFields, status: 500 });
+  }
+
+  file.once("error", answerUnreadable);
+  file.once("open", () => {
+    file.off("error", answerUnreadable);
+    if (res.destroyed) {
+      file.destroy();
+      writeLog("INFO", "request_aborted", { ...logFields, status });
+      return;
+    }
+
+    res.writeHead(status, headers);
+    pipeline(file, res, (error) => {
+      if (!error) {
+        writeLog("INFO", "request", { ...logFields, status });
+        return;
+      }
+      if (CLIENT_GONE_CODES.has(error.code)) {
+        writeLog("INFO", "request_aborted", { ...logFields, status });
+        return;
+      }
+      writeLog("ERROR", "file_read_error", { ...logFields, status });
+    });
+  });
+}
+
 export function createStaticServer(outDir) {
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     const method = req.method ?? "GET";
     let parsedUrl;
     try {
@@ -161,26 +200,18 @@ export function createStaticServer(outDir) {
       return;
     }
 
-    res.writeHead(status, responseHeadersFor(pathname, filePath, status));
-
+    const headers = responseHeadersFor(pathname, filePath, status);
     if (method === "HEAD") {
+      res.writeHead(status, headers);
       res.end();
       writeLog("INFO", "request", { method, path: pathname, status });
       return;
     }
 
-    pipeline(createReadStream(filePath), res, (error) => {
-      if (!error) {
-        writeLog("INFO", "request", { method, path: pathname, status });
-        return;
-      }
-      if (error.code === "ERR_STREAM_PREMATURE_CLOSE") {
-        writeLog("INFO", "request_aborted", { method, path: pathname, status });
-        return;
-      }
-      writeLog("ERROR", "file_read_error", { method, path: pathname, status: 500 });
-    });
+    sendFile(res, filePath, { status, headers, logFields: { method, path: pathname } });
   });
+  server.timeout = IDLE_TIMEOUT_MS;
+  return server;
 }
 
 function parsePort(raw) {
