@@ -208,7 +208,20 @@ export function createStaticServer(outDir) {
       return;
     }
 
-    sendFile(res, filePath, { status, headers, logFields: { method, path: pathname } });
+    const logFields = { method, path: pathname };
+    const send = () => sendFile(res, filePath, { status, headers, logFields });
+    if (res.socket !== null) {
+      send();
+      return;
+    }
+
+    // An earlier answer still holds the connection, so opening the file now would only keep it open.
+    const logAborted = () => writeLog("INFO", "request_aborted", { ...logFields, status });
+    req.once("close", logAborted);
+    res.once("socket", () => {
+      req.off("close", logAborted);
+      send();
+    });
   });
   server.timeout = IDLE_TIMEOUT_MS;
   return server;
