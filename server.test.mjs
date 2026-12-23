@@ -60,6 +60,10 @@ function sendRawRequest(port, rawRequest) {
   });
 }
 
+function requestOf(urlPath, version = "HTTP/1.1") {
+  return `GET ${urlPath} ${version}\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n`;
+}
+
 function messagesLoggedFor(log, urlPath) {
   return log.mock.calls
     .map(([line]) => JSON.parse(line))
@@ -214,6 +218,73 @@ describe("createStaticServer", () => {
       await vi.waitFor(() =>
         expect(messagesLoggedFor(log, "/large.bin")).toEqual(["request"]),
       );
+    } finally {
+      log.mockRestore();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it.each(["HTTP/1.1", "HTTP/1.0"])(
+    "holds one file open for an %s connection that sends 200 requests and reads no answer",
+    async (version) => {
+      const log = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+      const server = createStaticServer(tempDir);
+      let requestCount = 0;
+      server.on("request", () => {
+        requestCount += 1;
+      });
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const openedBefore = openedStreams.length;
+      const socket = net.createConnection({ host: "127.0.0.1", port: server.address().port }, () => {
+        socket.write(requestOf("/large.bin", version).repeat(200));
+      });
+      socket.on("error", () => {});
+      socket.pause();
+
+      try {
+        await vi.waitFor(() => expect(requestCount).toBe(200));
+        await vi.waitFor(() => expect(openedStreams.length).toBeGreaterThan(openedBefore));
+        expect(openedStreams.length - openedBefore).toBe(1);
+        expect(openedStreams.at(-1).closed).toBe(false);
+
+        socket.destroy();
+        await vi.waitFor(() => expect(openedStreams.at(-1).closed).toBe(true));
+        await vi.waitFor(() =>
+          expect(messagesLoggedFor(log, "/large.bin")).toEqual(Array(200).fill("request_aborted")),
+        );
+        expect(openedStreams.length - openedBefore).toBe(1);
+      } finally {
+        log.mockRestore();
+        socket.destroy();
+        openedStreams.slice(openedBefore).forEach((file) => file.destroy());
+        await new Promise((resolve) => server.close(resolve));
+      }
+    },
+  );
+
+  it("answers every request of a connection that sends them all at once, in order", async () => {
+    const log = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const server = createStaticServer(tempDir);
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+    try {
+      const answers = await sendRawRequest(
+        server.address().port,
+        requestOf("/unreadable.txt").repeat(15) +
+          requestOf("/about").repeat(15) +
+          requestOf("/nested").replace("keep-alive", "close"),
+      );
+      expect(answers.match(/HTTP\/1\.1 \d+/g)).toEqual([
+        ...Array(15).fill("HTTP/1.1 500"),
+        ...Array(16).fill("HTTP/1.1 200"),
+      ]);
+      expect(answers.match(/<html>\w+<\/html>/g)).toEqual([
+        ...Array(15).fill("<html>about</html>"),
+        "<html>nested</html>",
+      ]);
+      await vi.waitFor(() => expect(messagesLoggedFor(log, "/nested")).toEqual(["request"]));
+      expect(messagesLoggedFor(log, "/about")).toEqual(Array(15).fill("request"));
+      expect(messagesLoggedFor(log, "/unreadable.txt")).toEqual(Array(15).fill("file_read_error"));
     } finally {
       log.mockRestore();
       await new Promise((resolve) => server.close(resolve));
