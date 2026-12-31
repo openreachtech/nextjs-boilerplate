@@ -5,6 +5,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "audit:actions": "node node_modules/@openreachtech/mentsu-github-actions-inspector/scripts/audit-action-version.js",
+    "audit:lockfile": "folder=$(mktemp -d) && npm install --prefix \"$folder\" --no-save --ignore-scripts --loglevel=error --registry=https://registry.npmjs.org @openreachtech/mentsu-audit-report@0.0.0 && node \"$folder/node_modules/@openreachtech/mentsu-audit-report/scripts/audit-lockfile.js\"",
+    "audit:npm": "node node_modules/@openreachtech/mentsu-npm-audit-gate/scripts/npm-audit-gate.js scripts/stopgap-audit/IGNORED_ADVISORIES.js",
     "dev": "next dev --hostname 127.0.0.1 --port ${PORT:-3000}",
     "build": "next build",
     "start": "node server.mjs",
@@ -33,6 +36,8 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@openreachtech/mentsu-github-actions-inspector": "^0.2.0",
+    "@openreachtech/mentsu-npm-audit-gate": "^0.4.0",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.6",
@@ -43,6 +48,11 @@
     "tailwindcss": "^4.3.5",
     "typescript": "~5.9.3",
     "vitest": "^5.1.1"
+  },
+  "overrides": {
+    "brace-expansion@5": "^5.1.6",
+    "js-yaml@4": "^4.3.3",
+    "minimatch@>=7": "^11.0.25"
   },
   "allowScripts": {
     "fsevents": false
